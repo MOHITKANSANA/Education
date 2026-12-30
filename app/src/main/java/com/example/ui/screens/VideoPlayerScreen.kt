@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.view.View
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -39,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.LectureEntity
 import com.example.data.local.LectureNoteEntity
@@ -208,9 +212,11 @@ fun VideoPlayerScreen(
     var pdfExpanded by remember { mutableStateOf(false) }
     var studioSubTab by remember { mutableIntStateOf(0) } // 0=PDF, 1=Notes, 2=Chat
 
+    val context = LocalContext.current
     val ytId = remember(lecture) {
         YouTubeUtils.extractVideoId(lecture.videoUrl) ?: YouTubeUtils.extractVideoId(lecture.youtubeId)
     }
+    val openPdfUrl = remember(lecture.pdfUrl) { GoogleDriveUtils.toCleanOpenUrl(lecture.pdfUrl) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val totalDur = lecture.durationSec.coerceAtLeast(60)
 
@@ -316,12 +322,31 @@ fun VideoPlayerScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { onToggleCompleted(!lecture.isCompleted) }) {
-                        Icon(
-                            if (lecture.isCompleted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                            contentDescription = "Mark Completed",
-                            tint = if (lecture.isCompleted) EmeraldNeon else Color.White
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (ytId != null) {
+                            IconButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open in YouTube",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onToggleCompleted(!lecture.isCompleted) }) {
+                            Icon(
+                                if (lecture.isCompleted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                contentDescription = "Mark Completed",
+                                tint = if (lecture.isCompleted) EmeraldNeon else Color.White
+                            )
+                        }
                     }
                 }
 
@@ -428,41 +453,69 @@ fun VideoPlayerScreen(
                             }
                         }
 
-                        // Clean PDF Notes Viewer directly beneath the video
+                        // Single clean PDF toolbar directly beneath the video (no duplicate header!)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(18.dp))
                                 Text(
                                     lecture.pdfTitle.ifBlank { "Class Notes PDF" },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 220.dp)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            TextButton(onClick = { pdfExpanded = !pdfExpanded }) {
-                                Icon(
-                                    if (pdfExpanded) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                                    contentDescription = "Toggle PDF Fullscreen",
-                                    tint = ElectricCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (pdfExpanded) "Show Video" else "Expand PDF", color = ElectricCyan, fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (openPdfUrl != null) {
+                                    TextButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openPdfUrl)))
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = "Open PDF externally",
+                                            tint = ElectricCyan,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("Open", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { pdfExpanded = !pdfExpanded },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        if (pdfExpanded) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                        contentDescription = "Toggle PDF Fullscreen",
+                                        tint = ElectricCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(if (pdfExpanded) "Video" else "Expand", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
                             GoogleDrivePdfViewer(
                                 lecture = lecture,
                                 accentColor = ElectricCyan,
+                                showInlineHeader = false,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -675,6 +728,7 @@ fun VideoPlayerScreen(
                                     GoogleDrivePdfViewer(
                                         lecture = lecture,
                                         accentColor = Color(0xFFEC4899),
+                                        showInlineHeader = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -960,11 +1014,13 @@ private fun YouTubeOrCinemaSurface(
 private fun GoogleDrivePdfViewer(
     lecture: LectureEntity,
     accentColor: Color,
+    showInlineHeader: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val embedUrl = remember(lecture.pdfUrl) { GoogleDriveUtils.toEmbedPdfUrl(lecture.pdfUrl) }
     val openUrl = remember(lecture.pdfUrl) { GoogleDriveUtils.toCleanOpenUrl(lecture.pdfUrl) }
+    var isLoadingPdf by remember(embedUrl) { mutableStateOf(true) }
 
     if (embedUrl != null) {
         Surface(
@@ -974,60 +1030,114 @@ private fun GoogleDrivePdfViewer(
             border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.55f))
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(accentColor.copy(alpha = 0.14f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
-                        Text(
-                            lecture.pdfTitle.ifBlank { "Class Notes PDF" },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0F172A),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (openUrl != null) {
-                        TextButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                if (showInlineHeader) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(accentColor.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open Drive PDF", tint = Color(0xFF1D4ED8), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Open", fontSize = 11.sp, color = Color(0xFF1D4ED8), fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
+                            Text(
+                                lecture.pdfTitle.ifBlank { "Class Notes PDF" },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (openUrl != null) {
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open Drive PDF", tint = Color(0xFF1D4ED8), modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Open", fontSize = 11.sp, color = Color(0xFF1D4ED8), fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.builtInZoomControls = true
-                            settings.displayZoomControls = false
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            webChromeClient = WebChromeClient()
-                            webViewClient = WebViewClient()
-                            loadUrl(embedUrl)
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                                CookieManager.getInstance().setAcceptCookie(true)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                webChromeClient = WebChromeClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        isLoadingPdf = false
+                                        // Hide Drive pop-out overlay button so PDF stays clean inside app
+                                        val hideChromeJs = """
+                                            (function(){
+                                              var css = '.ndfHFb-c4YZDc-Wrql6b, .ndfHFb-c4YZDc-GSQQnc-LgbsSe, [aria-label*="Pop-out"], [data-tooltip*="Pop-out"], .drive-viewer-popout-button { display: none !important; opacity: 0 !important; pointer-events: none !important; }';
+                                              var style = document.getElementById('clean-pdf-style') || document.createElement('style');
+                                              style.id = 'clean-pdf-style';
+                                              style.innerHTML = css;
+                                              document.head && document.head.appendChild(style);
+                                            })();
+                                        """.trimIndent()
+                                        view?.evaluateJavascript(hideChromeJs, null)
+                                        view?.postDelayed({ view.evaluateJavascript(hideChromeJs, null) }, 1200L)
+                                    }
+                                }
+                                loadUrl(embedUrl)
+                            }
+                        },
+                        update = { webView ->
+                            if (webView.url != embedUrl) {
+                                isLoadingPdf = true
+                                webView.loadUrl(embedUrl)
+                            }
+                        },
+                        onRelease = { wv ->
+                            wv.stopLoading()
+                            wv.destroy()
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (isLoadingPdf) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(Color(0xF5FFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(color = accentColor, modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
+                                Text(
+                                    "Loading Clean PDF Notes...",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF334155),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                    },
-                    update = { webView ->
-                        if (webView.url != embedUrl) webView.loadUrl(embedUrl)
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                    }
+                }
             }
         }
     } else {
@@ -1068,11 +1178,13 @@ private fun YouTubeIFrameWebView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var embedFailed by remember(youtubeId) { mutableStateOf(false) }
+    val safeId = remember(youtubeId) { youtubeId.replace(Regex("[^A-Za-z0-9_\\-]"), "") }
+    val thumbUrl = remember(safeId) { "https://img.youtube.com/vi/$safeId/hqdefault.jpg" }
+    var embedFailed by remember(safeId) { mutableStateOf(false) }
+    var playerReady by remember(safeId) { mutableStateOf(false) }
 
-    key(youtubeId) {
-        val html = remember(youtubeId) {
-            val safeId = youtubeId.replace(Regex("[^A-Za-z0-9_\\-]"), "")
+    key(safeId) {
+        val html = remember(safeId) {
             val start = startSeconds.coerceAtLeast(0)
             """
             <!DOCTYPE html>
@@ -1083,38 +1195,18 @@ private fun YouTubeIFrameWebView(
               <meta name="referrer" content="strict-origin-when-cross-origin">
               <style>
                 html, body { margin:0; padding:0; background:#000; width:100%; height:100%; overflow:hidden; }
-                iframe, #ytplayer { width:100%; height:100%; border:0; display:block; }
+                #ytplayer, iframe { position:absolute; top:0; left:0; width:100%; height:100%; border:0; display:block; }
               </style>
             </head>
             <body>
-              <iframe
-                id="ytplayer"
-                src="https://www.youtube-nocookie.com/embed/$safeId?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&autoplay=1&start=$start&origin=https://www.youtube-nocookie.com"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowfullscreen>
-              </iframe>
+              <div id="ytplayer"></div>
               <script src="https://www.youtube.com/iframe_api"></script>
               <script>
-                var player;
-                function onYouTubeIframeAPIReady() {
-                  try {
-                    player = new YT.Player('ytplayer', {
-                      events: {
-                        'onStateChange': function(e) {
-                          if (window.AndroidBridge) {
-                            window.AndroidBridge.onState(e.data === 1);
-                          }
-                        },
-                        'onError': function(e) {
-                          if (window.AndroidBridge && (e.data === 101 || e.data === 150 || e.data === 100 || e.data === 2)) {
-                            window.AndroidBridge.onEmbedError(e.data);
-                          }
-                        }
-                      }
-                    });
-                  } catch (err) {}
-                  setInterval(function() {
+                var player = null;
+                var timerId = null;
+                function startPolling() {
+                  if (timerId) clearInterval(timerId);
+                  timerId = setInterval(function() {
                     try {
                       if (player && player.getCurrentTime && window.AndroidBridge) {
                         var t = Math.floor(player.getCurrentTime());
@@ -1123,18 +1215,52 @@ private fun YouTubeIFrameWebView(
                     } catch (err) {}
                   }, 1000);
                 }
-                function postCmd(func, args) {
+                function onYouTubeIframeAPIReady() {
                   try {
-                    var f = document.getElementById('ytplayer');
-                    if (f && f.contentWindow) {
-                      f.contentWindow.postMessage(JSON.stringify({event:'command', func:func, args:args || []}), '*');
-                    }
-                  } catch (e) {}
+                    player = new YT.Player('ytplayer', {
+                      videoId: '$safeId',
+                      width: '100%',
+                      height: '100%',
+                      playerVars: {
+                        'autoplay': 1,
+                        'playsinline': 1,
+                        'rel': 0,
+                        'modestbranding': 1,
+                        'controls': 1,
+                        'fs': 1,
+                        'iv_load_policy': 3,
+                        'enablejsapi': 1,
+                        'start': $start,
+                        'origin': 'https://www.youtube.com'
+                      },
+                      events: {
+                        'onReady': function(e) {
+                          if (window.AndroidBridge) window.AndroidBridge.onReady();
+                          try { e.target.playVideo(); } catch (err) {}
+                          startPolling();
+                        },
+                        'onStateChange': function(e) {
+                          if (window.AndroidBridge) {
+                            if (e.data === 1) window.AndroidBridge.onReady();
+                            window.AndroidBridge.onState(e.data === 1);
+                          }
+                        },
+                        'onError': function(e) {
+                          var code = e.data;
+                          if (window.AndroidBridge && (code === 2 || code === 5 || code === 100 || code === 101 || code === 150 || code === 152 || code === 153)) {
+                            window.AndroidBridge.onEmbedError(code);
+                          }
+                        }
+                      }
+                    });
+                  } catch (err) {
+                    if (window.AndroidBridge) window.AndroidBridge.onEmbedError(999);
+                  }
                 }
-                window.playSafe = function() { if (player && player.playVideo) player.playVideo(); else postCmd('playVideo'); };
-                window.pauseSafe = function() { if (player && player.pauseVideo) player.pauseVideo(); else postCmd('pauseVideo'); };
-                window.seekToSafe = function(sec) { if (player && player.seekTo) player.seekTo(sec, true); else postCmd('seekTo', [sec, true]); };
-                window.setPlaybackRateSafe = function(rate) { if (player && player.setPlaybackRate) player.setPlaybackRate(rate); else postCmd('setPlaybackRate', [rate]); };
+                window.playSafe = function() { try { if (player && player.playVideo) player.playVideo(); } catch (e) {} };
+                window.pauseSafe = function() { try { if (player && player.pauseVideo) player.pauseVideo(); } catch (e) {} };
+                window.seekToSafe = function(sec) { try { if (player && player.seekTo) player.seekTo(sec, true); } catch (e) {} };
+                window.setPlaybackRateSafe = function(rate) { try { if (player && player.setPlaybackRate) player.setPlaybackRate(rate); } catch (e) {} };
               </script>
             </body>
             </html>
@@ -1142,62 +1268,85 @@ private fun YouTubeIFrameWebView(
         }
 
         Box(modifier = modifier.background(Color.Black)) {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.userAgentString = settings.userAgentString + " Mobile"
-                        webChromeClient = object : WebChromeClient() {}
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
-                                val u = request?.url?.toString().orEmpty()
-                                return if (u.startsWith("https://www.youtube") || u.startsWith("https://m.youtube")) {
-                                    false
-                                } else {
-                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, request?.url)) }
-                                    true
+            // Crisp YouTube thumbnail backdrop so user never sees a stark black box while loading
+            if (!playerReady || embedFailed) {
+                AsyncImage(
+                    model = thumbUrl,
+                    contentDescription = "Video Thumbnail",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+            }
+
+            if (!embedFailed) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            webChromeClient = object : WebChromeClient() {}
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                                    val u = request?.url?.toString().orEmpty()
+                                    return if (u.startsWith("https://www.youtube.com") || u.startsWith("https://m.youtube.com") || u.startsWith("https://youtu.be")) {
+                                        false
+                                    } else {
+                                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, request?.url)) }
+                                        true
+                                    }
                                 }
                             }
+                            addJavascriptInterface(object {
+                                @JavascriptInterface
+                                fun onReady() { post { playerReady = true } }
+                                @JavascriptInterface
+                                fun onTime(sec: Int) { post { playerReady = true; onTimeUpdate(sec) } }
+                                @JavascriptInterface
+                                fun onState(playing: Boolean) { post { playerReady = true; onPlayStateChange(playing) } }
+                                @JavascriptInterface
+                                fun onEmbedError(@Suppress("UNUSED_PARAMETER") code: Int) { post { embedFailed = true } }
+                            }, "AndroidBridge")
+                            loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+                            onWebViewReady(this)
                         }
-                        addJavascriptInterface(object {
-                            @JavascriptInterface
-                            fun onTime(sec: Int) { post { onTimeUpdate(sec) } }
-                            @JavascriptInterface
-                            fun onState(playing: Boolean) { post { onPlayStateChange(playing) } }
-                            @JavascriptInterface
-                            fun onEmbedError(@Suppress("UNUSED_PARAMETER") code: Int) { post { embedFailed = true } }
-                        }, "AndroidBridge")
-                        loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
-                        onWebViewReady(this)
-                    }
-                },
-                update = { },
-                onRelease = { wv ->
-                    wv.stopLoading()
-                    wv.destroy()
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                    },
+                    update = { },
+                    onRelease = { wv ->
+                        wv.stopLoading()
+                        wv.destroy()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-            // Crisp fallback pill when uploader restricts embedding (Error 101/150)
+            if (!playerReady && !embedFailed) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = SaffronGold, modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
+                }
+            }
+
+            // Crisp fallback overlay when uploader restricts embedding (Error 101/150/152/153)
             if (embedFailed) {
                 Box(
-                    modifier = Modifier.fillMaxSize().background(Color(0xEE0B0F19)),
+                    modifier = Modifier.fillMaxSize().background(Color(0xB80B0F19)),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.PlayCircleFilled, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(44.dp))
-                        Text("This video requires opening in YouTube", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.PlayCircleFilled, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(48.dp))
+                        Text("This video plays best in YouTube", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Button(
                             onClick = {
                                 runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$youtubeId")))
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$safeId")))
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = RoseAlert)

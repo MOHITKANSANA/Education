@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -258,24 +259,25 @@ fun FloatingDoubtFab(
 
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .scale(scale)
             .clip(RoundedCornerShape(50))
             .background(
                 Brush.horizontalGradient(listOf(AmberFire, MagentaPulse))
             )
             .bounceClick(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
             .heightIn(min = 24.dp)
             .testTag("floating_doubt_button"),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = glowAlpha * 0.45f)),
                 contentAlignment = Alignment.Center
@@ -284,14 +286,13 @@ fun FloatingDoubtFab(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = "Ask Doubt AI",
                     tint = Color.White,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             }
             Text(
-                text = "अपना Doubt पूछें",
-                fontFamily = DevanagariFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                text = "Doubt AI",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.sp,
                 color = Color.White
             )
         }

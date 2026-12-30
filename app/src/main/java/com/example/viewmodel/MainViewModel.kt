@@ -142,6 +142,12 @@ class MainViewModel(
         authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
 
     private val aiRepository = SuperEduAiRepository()
+    private var lastChatSentKey = ""
+    private var lastChatSentAt = 0L
+    private var lastBroadcastSentKey = ""
+    private var lastBroadcastSentAt = 0L
+    private var lastLectureSaveKey = ""
+    private var lastLectureSaveAt = 0L
 
     val themeMode: StateFlow<AppThemeMode> = themePrefs.themeMode.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), AppThemeMode.DARK
@@ -943,14 +949,26 @@ class MainViewModel(
 
     fun sendChat(lectureId: Long, message: String, timeLabel: String) {
         if (message.isBlank()) return
-        val senderName = studentDisplayName.value.ifBlank { "Student" }
         val clean = message.trim()
+        val now = System.currentTimeMillis()
+        val key = "$lectureId|$clean"
+        if (key == lastChatSentKey && now - lastChatSentAt < 1500L) return
+        lastChatSentKey = key
+        lastChatSentAt = now
+
+        val senderName = studentDisplayName.value.ifBlank { "Student" }
+        val preId = cloudRepo.newDocId("cms_chat_messages")
+            .ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
         viewModelScope.launch {
-            val saved = repository.sendChatMessage(lectureId, senderName, clean, timeLabel)
-            cloudRepo.sendCmsChatMessage(lectureId, senderName, clean, timeLabel)
-                .onSuccess { cid ->
-                    repository.upsertChatFromCloud(cid, saved.copy(cloudId = cid))
-                }
+            // Save locally WITH pre-allocated cloudId so Firestore listener never creates a 2nd copy
+            repository.sendChatMessage(lectureId, senderName, clean, timeLabel, cloudId = preId)
+            cloudRepo.sendCmsChatMessage(
+                lectureId = lectureId,
+                senderName = senderName,
+                message = clean,
+                timestampLabel = timeLabel,
+                forcedDocId = preId
+            )
         }
     }
 
@@ -1390,8 +1408,25 @@ class MainViewModel(
     }
 
     fun adminSaveLecture(lecture: LectureEntity, alsoAddFreePdfToLibrary: Boolean = false, onDone: (Boolean) -> Unit = {}) {
+        val now = System.currentTimeMillis()
+        val dedupeKey = "${lecture.id}|${lecture.batchId}|${lecture.title.trim()}|${lecture.videoUrl.trim()}"
+        if (lecture.id == 0L && dedupeKey == lastLectureSaveKey && now - lastLectureSaveAt < 2000L) {
+            onDone(true)
+            return
+        }
+        lastLectureSaveKey = dedupeKey
+        lastLectureSaveAt = now
+
         viewModelScope.launch {
-            val saved = repository.saveLectureWithId(lecture)
+            // Pre-allocate cloudId BEFORE saving locally so Firestore echo updates the same row
+            val prepared = if (lecture.cloudId.isBlank()) {
+                val preId = cloudRepo.newDocId("cms_lectures")
+                    .ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
+                lecture.copy(cloudId = preId)
+            } else {
+                lecture
+            }
+            val saved = repository.saveLectureWithId(prepared)
             if (alsoAddFreePdfToLibrary && saved.pdfUrl.isNotBlank()) {
                 repository.savePdfResource(
                     PdfResourceEntity(
@@ -1420,10 +1455,7 @@ class MainViewModel(
                 live = saved.isLive,
                 published = true
             )
-            syncRes.onSuccess { cloudId ->
-                if (saved.cloudId != cloudId) {
-                    repository.saveLectureWithId(saved.copy(cloudId = cloudId))
-                }
+            syncRes.onSuccess {
                 val scopeLabel = if (saved.batchId == 0L) "Free Open" else "Course"
                 showToast("✓ $scopeLabel content synced to Cloud!")
             }.onFailure { err ->
@@ -1448,7 +1480,10 @@ class MainViewModel(
 
     fun adminSaveOmrTest(test: OmrTestEntity) {
         viewModelScope.launch {
-            val saved = repository.saveOmrTest(test)
+            val prepared = if (test.cloudId.isBlank()) {
+                test.copy(cloudId = cloudRepo.newDocId("cms_omr_tests").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else test
+            val saved = repository.saveOmrTest(prepared)
             val syncRes = cloudRepo.saveCmsOmrTest(
                 cloudId = saved.cloudId,
                 title = saved.title,
@@ -1459,10 +1494,7 @@ class MainViewModel(
                 answerKey = saved.answerKey,
                 published = saved.isPublished
             )
-            syncRes.onSuccess { cloudId ->
-                if (saved.cloudId != cloudId) {
-                    repository.saveOmrTest(saved.copy(cloudId = cloudId))
-                }
+            syncRes.onSuccess {
                 showToast(if (test.id == 0L) "Online OMR Test synced to Cloud!" else "Online OMR Test updated!")
             }.onFailure {
                 showToast("OMR saved locally (Cloud requires admin Google account)")
@@ -1484,7 +1516,10 @@ class MainViewModel(
 
     fun adminSaveCurrentAffair(item: CurrentAffairEntity) {
         viewModelScope.launch {
-            val saved = repository.saveCurrentAffair(item)
+            val prepared = if (item.cloudId.isBlank()) {
+                item.copy(cloudId = cloudRepo.newDocId("cms_affairs").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else item
+            val saved = repository.saveCurrentAffair(prepared)
             cloudRepo.saveCmsAffair(
                 cloudId = saved.cloudId,
                 headline = saved.headline,
@@ -1493,10 +1528,7 @@ class MainViewModel(
                 summary = saved.summary,
                 tag = saved.tag,
                 imageUrl = saved.imageUrl
-            ).onSuccess { cid ->
-                if (saved.cloudId != cid) {
-                    repository.saveCurrentAffair(saved.copy(cloudId = cid))
-                }
+            ).onSuccess {
                 showToast(if (item.id == 0L) "Current Affair synced to Cloud!" else "Cloud Affair updated!")
             }.onFailure {
                 showToast("Saved locally (Cloud requires admin Google account)")
@@ -1516,7 +1548,10 @@ class MainViewModel(
 
     fun adminSaveQuestion(q: QuestionEntity) {
         viewModelScope.launch {
-            val saved = repository.saveQuestion(q)
+            val prepared = if (q.cloudId.isBlank()) {
+                q.copy(cloudId = cloudRepo.newDocId("cms_questions").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else q
+            val saved = repository.saveQuestion(prepared)
             cloudRepo.saveCmsQuestion(
                 cloudId = saved.cloudId,
                 subjectTag = saved.subjectTag,
@@ -1530,10 +1565,7 @@ class MainViewModel(
                 correctIndex = saved.correctIndex,
                 explanation = saved.explanation,
                 imageUrl = saved.imageUrl
-            ).onSuccess { cid ->
-                if (saved.cloudId != cid) {
-                    repository.saveQuestion(saved.copy(cloudId = cid))
-                }
+            ).onSuccess {
                 showToast(if (q.id == 0L) "MCQ synced to Cloud Bank!" else "Cloud MCQ updated!")
             }.onFailure {
                 showToast("Saved locally (Cloud requires admin Google account)")
@@ -1552,15 +1584,23 @@ class MainViewModel(
     }
 
     fun adminSendBroadcast(title: String, message: String, category: String) {
+        val now = System.currentTimeMillis()
+        val dedupeKey = "${title.trim()}|${message.trim()}|${category.trim()}"
+        if (dedupeKey == lastBroadcastSentKey && now - lastBroadcastSentAt < 2500L) return
+        lastBroadcastSentKey = dedupeKey
+        lastBroadcastSentAt = now
+
+        val preId = cloudRepo.newDocId("cms_notifications")
+            .ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
         viewModelScope.launch {
+            // Mark preId as seen AND save in Room BEFORE Firestore write so listener never fires a 2nd alert
+            themePrefs.setLastNotifiedCloudId(preId)
             val local = repository.saveNotification(
-                NotificationEntity(title = title, message = message, category = category)
+                NotificationEntity(cloudId = preId, title = title, message = message, category = category)
             )
             onNewBroadcast(local)
-            cloudRepo.sendBroadcastNotification(title, message, category)
-                .onSuccess { cid ->
-                    repository.saveNotification(local.copy(cloudId = cid))
-                    themePrefs.setLastNotifiedCloudId(cid)
+            cloudRepo.sendBroadcastNotification(title, message, category, forcedDocId = preId)
+                .onSuccess {
                     showToast("Broadcast sent to ALL student phones!")
                 }.onFailure {
                     showToast("Alert shown locally (Cloud requires admin Google account)")
@@ -1600,7 +1640,10 @@ class MainViewModel(
 
     fun adminSaveRajSlide(slide: RajasthanSlideEntity) {
         viewModelScope.launch {
-            val saved = repository.saveRajasthanSlide(slide)
+            val prepared = if (slide.cloudId.isBlank()) {
+                slide.copy(cloudId = cloudRepo.newDocId("cms_raj_slides").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else slide
+            val saved = repository.saveRajasthanSlide(prepared)
             cloudRepo.saveCmsRajSlide(
                 cloudId = saved.cloudId,
                 title = saved.title,
@@ -1610,10 +1653,7 @@ class MainViewModel(
                 imageSlot = saved.imageSlot,
                 imageUrl = saved.imageUrl,
                 orderIndex = saved.orderIndex
-            ).onSuccess { cid ->
-                if (saved.cloudId != cid) {
-                    repository.saveRajasthanSlide(saved.copy(cloudId = cid))
-                }
+            ).onSuccess {
                 showToast(if (slide.id == 0L) "Rajasthan Slide synced to all students!" else "Slide updated in Cloud!")
             }.onFailure {
                 showToast("Slide saved locally (Cloud requires admin Google account)")

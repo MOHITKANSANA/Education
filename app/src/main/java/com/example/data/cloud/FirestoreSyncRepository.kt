@@ -40,6 +40,9 @@ class FirestoreSyncRepository(
         auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
+    fun newDocId(collectionName: String): String =
+        runCatching { db.collection(collectionName).document().id }.getOrDefault("")
+
     // --- Real-Time Observers (only collected when auth-gated with valid UID) ---
 
     fun observeProfile(userId: String): Flow<CloudUserProfile?> = flow {
@@ -501,7 +504,7 @@ class FirestoreSyncRepository(
             val col = db.collection("cms_lectures")
             val docRef = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
             docPath = docRef.path
-            val exists = cloudId.isNotBlank() && docRef.get().await().exists()
+            val exists = cloudId.isNotBlank() && runCatching { docRef.get().await().exists() }.getOrDefault(false)
             val safeChapter = chapterName.trim().take(150).ifBlank { "Special Session" }
             val safeTitle = title.trim().take(250).ifBlank { "Untitled Lecture" }
             val safeTeacher = teacherName.trim().take(120).ifBlank { "SuperEdu Faculty" }
@@ -696,11 +699,13 @@ class FirestoreSyncRepository(
         title: String,
         message: String,
         category: String = "Notice",
+        forcedDocId: String = "",
     ): Result<String> {
         var docPath = "cms_notifications"
         return try {
             val uid = requireUserId()
-            val ref = db.collection("cms_notifications").document()
+            val col = db.collection("cms_notifications")
+            val ref = if (forcedDocId.isNotBlank()) col.document(forcedDocId) else col.document()
             docPath = ref.path
             ref.set(
                 mapOf(
@@ -956,11 +961,13 @@ class FirestoreSyncRepository(
         senderName: String,
         message: String,
         timestampLabel: String,
+        forcedDocId: String = "",
     ): Result<String> {
         var docPath = "cms_chat_messages"
         return try {
             val uid = requireUserId()
-            val ref = db.collection("cms_chat_messages").document()
+            val col = db.collection("cms_chat_messages")
+            val ref = if (forcedDocId.isNotBlank()) col.document(forcedDocId) else col.document()
             docPath = ref.path
             ref.set(
                 mapOf(

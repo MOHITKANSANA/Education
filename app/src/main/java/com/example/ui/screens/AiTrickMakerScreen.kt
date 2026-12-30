@@ -93,7 +93,7 @@ fun AiTrickMakerScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 148.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Top Bar
@@ -291,14 +291,39 @@ fun AiTrickMakerScreen(
                 }
                 is AiTrickUiState.Error -> {
                     item {
+                        val isAppCheck = uiState.message.contains("app check", ignoreCase = true) ||
+                            uiState.message.contains("token", ignoreCase = true)
                         GlassCard(cornerRadius = 18.dp, borderColor = RoseAlert, modifier = Modifier.fillMaxWidth()) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = RoseAlert)
-                                Text(uiState.message, color = RoseAlert, style = MaterialTheme.typography.bodySmall)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = RoseAlert)
+                                    Text(
+                                        if (isAppCheck) "AI Security Token Not Registered" else "Could Not Generate Tricks",
+                                        color = RoseAlert,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                }
+                                if (isAppCheck) {
+                                    Text(
+                                        "यह APK GitHub Debug Build से बना है, इसलिए Gemini AI चलाने के लिए Firebase Console → App Check → Debug Tokens में इस फ़ोन का Debug Token जोड़ना ज़रूरी है।",
+                                        fontFamily = DevanagariFontFamily,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        lineHeight = 18.sp
+                                    )
+                                }
+                                Text(
+                                    uiState.message,
+                                    color = ext.subtleText,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                             }
                         }
                     }

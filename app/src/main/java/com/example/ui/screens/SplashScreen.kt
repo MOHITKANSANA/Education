@@ -362,7 +362,7 @@ fun SplashScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.ic_super_ras_crest),
+                            painter = painterResource(R.drawable.ic_super_ras_logo_v2),
                             contentDescription = "SUPER RAS RAJASTHAN Royal Crest",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()

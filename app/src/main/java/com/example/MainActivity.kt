@@ -512,7 +512,7 @@ private fun SuperEduApp(
                                                         )
                                                         Spacer(modifier = Modifier.weight(1f))
                                                         AsyncImage(
-                                                            model = R.drawable.ic_super_ras_crest,
+                                                            model = R.drawable.ic_super_ras_logo_v2,
                                                             contentDescription = "SUPER RAS RAJASTHAN",
                                                             contentScale = ContentScale.Crop,
                                                             modifier = Modifier
@@ -748,7 +748,15 @@ private fun SuperEduApp(
                                             }
                                             MainTab.LIBRARY -> LibraryScreen(
                                                 pdfs = pdfLibrary,
-                                                onDownloadPdf = vm::markPdfDownloaded
+                                                onDownloadPdf = vm::markPdfDownloaded,
+                                                batches = batches,
+                                                lectures = lectures,
+                                                enrolledBatchIds = enrolledBatchIds,
+                                                onSelectLecture = vm::requestPlayLecture,
+                                                onOpenFlowcharts = {
+                                                    showSmartTools = false
+                                                    vm.selectTab(MainTab.TOOLS)
+                                                }
                                             )
                                             MainTab.TESTS -> TestsOmrScreen(
                                                 allQuestions = questions,

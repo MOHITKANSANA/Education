@@ -181,7 +181,7 @@ fun AuthSignUpScreen(
                         )
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_super_ras_crest),
+                        painter = painterResource(R.drawable.ic_super_ras_logo_v2),
                         contentDescription = "SUPER RAS RAJASTHAN Logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

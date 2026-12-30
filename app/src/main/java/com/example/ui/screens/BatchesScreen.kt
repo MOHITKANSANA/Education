@@ -87,7 +87,7 @@ fun BatchesScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 148.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Colorful Header Banner
