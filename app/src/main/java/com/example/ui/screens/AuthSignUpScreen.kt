@@ -62,6 +62,7 @@ fun AuthSignUpScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val ext = LocalSuperEduColors.current
     val isInspection = LocalInspectionMode.current
@@ -94,7 +95,7 @@ fun AuthSignUpScreen(
                 onAuthSuccess(existing)
                 return@LaunchedEffect
             }
-            attemptAutoSignIn(
+            autoSignInJob = attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
                 onAuthSuccess = onAuthSuccess,
@@ -301,6 +302,11 @@ fun AuthSignUpScreen(
                     }
 
                     GoogleSignInButton(
+                        onBeforeLaunch = {
+                            autoSignInJob?.cancel()
+                            autoSignInJob = null
+                            errorMsg = null
+                        },
                         onAuthSuccess = { signedInUser ->
                             errorMsg = null
                             onAuthSuccess(signedInUser)
@@ -308,7 +314,6 @@ fun AuthSignUpScreen(
                         onAuthError = { msg ->
                             errorMsg = msg
                         },
-                        enabled = firebaseReady,
                     )
 
                     if (errorMsg != null && firebaseReady) {
