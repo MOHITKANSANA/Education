@@ -3,6 +3,16 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+@Entity(tableName = "user_profiles")
+data class UserProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val mobileNumber: String,
+    val selectedExamId: String = "ras",
+    val isLoggedIn: Boolean = true,
+    val joinedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "batches")
 data class BatchEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -105,10 +115,10 @@ data class ChatMessageEntity(
 data class StudyStatEntity(
     @PrimaryKey val id: Int = 1,
     val streakDays: Int = 1,
-    val todayMinutes: Int = 65,
+    val todayMinutes: Int = 0,
     val dailyGoalMinutes: Int = 180,
-    val xpPoints: Int = 120,
-    val selectedExamId: String = ""
+    val xpPoints: Int = 0,
+    val selectedExamId: String = "ras"
 )
 
 @Entity(tableName = "mains_answers")

@@ -8,6 +8,8 @@ import org.json.JSONObject
 
 class SuperEduRepository(private val dao: SuperEduDao) {
 
+    val allUsers: Flow<List<UserProfileEntity>> = dao.observeAllUsers()
+    val activeUser: Flow<UserProfileEntity?> = dao.observeActiveUser()
     val batches: Flow<List<BatchEntity>> = dao.observeBatches()
     val lectures: Flow<List<LectureEntity>> = dao.observeLectures()
     val videoProgress: Flow<List<VideoProgressEntity>> = dao.observeAllProgress()
@@ -23,14 +25,14 @@ class SuperEduRepository(private val dao: SuperEduDao) {
 
     suspend fun ensureSeeded() {
         if (dao.getAllBatchesOnce().isEmpty()) {
-            seedDemoData()
+            seedAuthenticData()
         }
         if (dao.getStatsOnce() == null) {
             dao.upsertStats(StudyStatEntity())
         }
     }
 
-    suspend fun seedDemoData() {
+    suspend fun seedAuthenticData() {
         dao.insertBatches(SeedData.initialBatches())
         dao.insertLectures(SeedData.initialLectures())
         dao.insertCurrentAffairs(SeedData.initialCurrentAffairs())
@@ -42,7 +44,7 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         dao.upsertStats(StudyStatEntity())
     }
 
-    suspend fun resetAllDemoData() {
+    suspend fun resetAllAuthenticData() {
         dao.clearBatches()
         dao.clearLectures()
         dao.clearProgress()
@@ -54,8 +56,36 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         dao.clearMainsAnswers()
         dao.clearCustomTrack()
         dao.clearPdfLibrary()
-        seedDemoData()
+        seedAuthenticData()
     }
+
+    // Local Auth (Name + Mobile Number — Cloud Firebase Auth to be connected later)
+    suspend fun signUpOrLoginLocal(name: String, mobile: String): UserProfileEntity {
+        val cleanMobile = mobile.filter { it.isDigit() }.take(10)
+        val cleanName = name.trim()
+        dao.logoutAllUsers()
+        val existing = dao.getUserByMobile(cleanMobile)
+        return if (existing != null) {
+            val updated = existing.copy(name = cleanName.ifBlank { existing.name }, isLoggedIn = true)
+            dao.updateUser(updated)
+            updated
+        } else {
+            val newUser = UserProfileEntity(
+                name = cleanName,
+                mobileNumber = cleanMobile,
+                selectedExamId = "ras",
+                isLoggedIn = true
+            )
+            val id = dao.insertUser(newUser)
+            newUser.copy(id = id)
+        }
+    }
+
+    suspend fun logoutLocal() {
+        dao.logoutAllUsers()
+    }
+
+    suspend fun deleteUser(user: UserProfileEntity) = dao.deleteUser(user)
 
     suspend fun addXpAndMinutes(xpDelta: Int, minutesDelta: Int = 0) {
         val current = dao.getStatsOnce() ?: StudyStatEntity()
@@ -70,6 +100,7 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     suspend fun saveSelectedExam(examId: String) {
         val current = dao.getStatsOnce() ?: StudyStatEntity()
         dao.upsertStats(current.copy(selectedExamId = examId))
+        dao.updateActiveUserExam(examId)
     }
 
     // Batches CRUD
@@ -117,13 +148,17 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         )
     }
 
-    // Current Affairs
+    // Current Affairs CRUD
     suspend fun toggleAffairBookmark(id: Long, bookmarked: Boolean) = dao.setAffairBookmarked(id, bookmarked)
-    suspend fun addCurrentAffair(item: CurrentAffairEntity) = dao.insertCurrentAffair(item)
+    suspend fun saveCurrentAffair(item: CurrentAffairEntity) {
+        if (item.id == 0L) dao.insertCurrentAffair(item) else dao.updateCurrentAffair(item)
+    }
     suspend fun deleteCurrentAffair(item: CurrentAffairEntity) = dao.deleteCurrentAffair(item)
 
-    // Questions
-    suspend fun addQuestion(question: QuestionEntity) = dao.insertQuestion(question)
+    // Questions CRUD
+    suspend fun saveQuestion(question: QuestionEntity) {
+        if (question.id == 0L) dao.insertQuestion(question) else dao.updateQuestion(question)
+    }
     suspend fun addQuestions(list: List<QuestionEntity>) = dao.insertQuestions(list)
     suspend fun toggleQuestionBookmark(id: Long, bookmarked: Boolean) = dao.setQuestionBookmarked(id, bookmarked)
     suspend fun markQuestionMistake(id: Long, isMistake: Boolean) = dao.setQuestionMistake(id, isMistake)
@@ -178,6 +213,19 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         val root = JSONObject()
         root.put("app", "SuperEdu PRO MAX")
         root.put("exportedAt", System.currentTimeMillis())
+
+        val usersArr = JSONArray()
+        dao.getAllUsersOnce().forEach { u ->
+            usersArr.put(JSONObject().apply {
+                put("id", u.id)
+                put("name", u.name)
+                put("mobileNumber", u.mobileNumber)
+                put("selectedExamId", u.selectedExamId)
+                put("isLoggedIn", u.isLoggedIn)
+                put("joinedAt", u.joinedAt)
+            })
+        }
+        root.put("user_profiles", usersArr)
 
         val batchesArr = JSONArray()
         dao.getAllBatchesOnce().forEach { b ->
@@ -278,6 +326,23 @@ class SuperEduRepository(private val dao: SuperEduDao) {
             val root = JSONObject(jsonString)
             var importedCount = 0
 
+            root.optJSONArray("user_profiles")?.let { arr ->
+                dao.clearUsers()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    dao.insertUser(
+                        UserProfileEntity(
+                            name = o.getString("name"),
+                            mobileNumber = o.getString("mobileNumber"),
+                            selectedExamId = o.optString("selectedExamId", "ras"),
+                            isLoggedIn = o.optBoolean("isLoggedIn", false),
+                            joinedAt = o.optLong("joinedAt", System.currentTimeMillis())
+                        )
+                    )
+                    importedCount++
+                }
+            }
+
             root.optJSONArray("batches")?.let { arr ->
                 dao.clearBatches()
                 val list = (0 until arr.length()).map { i ->
@@ -345,13 +410,13 @@ class SuperEduRepository(private val dao: SuperEduDao) {
                     val o = arr.getJSONObject(i)
                     QuestionEntity(
                         subjectTag = o.optString("subjectTag", "GK"),
-                        examTag = o.optString("examTag", "RAS"),
-                        category = o.optString("category", "DPP"),
+                        examTag = o.optString("examTag", "RPSC RAS"),
+                        category = o.optString("category", "OMR"),
                         questionText = o.getString("questionText"),
                         optionA = o.getString("optionA"),
                         optionB = o.getString("optionB"),
-                        optionC = o.getString("optionC"),
-                        optionD = o.getString("optionD"),
+                        optionC = o.optString("optionC"),
+                        optionD = o.optString("optionD"),
                         correctIndex = o.optInt("correctIndex", 0),
                         explanation = o.optString("explanation", ""),
                         isBookmarked = o.optBoolean("isBookmarked", false),
@@ -362,7 +427,7 @@ class SuperEduRepository(private val dao: SuperEduDao) {
                 importedCount += list.size
             }
 
-            "Successfully restored $importedCount records from backup!"
+            "Restored $importedCount records from backup!"
         }
     }
 }

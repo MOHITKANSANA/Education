@@ -64,6 +64,8 @@ private fun SuperEduApp(vm: MainViewModel) {
     val toolDestination by vm.toolDestination.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
 
+    val allUsers by vm.allUsers.collectAsStateWithLifecycle()
+    val activeUser by vm.activeUser.collectAsStateWithLifecycle()
     val batches by vm.batches.collectAsStateWithLifecycle()
     val lectures by vm.lectures.collectAsStateWithLifecycle()
     val videoProgress by vm.videoProgress.collectAsStateWithLifecycle()
@@ -110,6 +112,7 @@ private fun SuperEduApp(vm: MainViewModel) {
         when {
             showAdminPanel -> {
                 AdminPanelScreen(
+                    users = allUsers,
                     batches = batches,
                     lectures = lectures,
                     currentAffairs = currentAffairs,
@@ -121,14 +124,15 @@ private fun SuperEduApp(vm: MainViewModel) {
                     onDeleteBatch = vm::adminDeleteBatch,
                     onSaveLecture = { l -> vm.adminSaveLecture(l) },
                     onDeleteLecture = vm::adminDeleteLecture,
-                    onAddAffair = vm::adminAddCurrentAffair,
+                    onSaveAffair = vm::adminSaveCurrentAffair,
                     onDeleteAffair = vm::adminDeleteCurrentAffair,
-                    onAddQuestion = vm::adminAddQuestion,
+                    onSaveQuestion = vm::adminSaveQuestion,
                     onDeleteQuestion = vm::adminDeleteQuestion,
+                    onDeleteUser = vm::adminDeleteUser,
                     onRefreshBackup = vm::refreshBackupPreview,
                     onGetExportJson = vm::getExportJson,
                     onImportJson = vm::importBackupJson,
-                    onResetDemo = vm::resetDemoData
+                    onResetData = vm::resetAuthenticData
                 )
             }
             activeLecture != null -> {
@@ -159,6 +163,7 @@ private fun SuperEduApp(vm: MainViewModel) {
                 ) { screen ->
                     when (screen) {
                         AppScreen.SPLASH -> SplashScreen(onFinished = vm::finishSplash)
+                        AppScreen.AUTH -> AuthSignUpScreen(onSignUpSubmit = vm::signUpLocal)
                         AppScreen.EXAM_CHOICE -> ExamChoiceScreen(
                             initialSelectedId = selectedExamId,
                             onContinue = vm::confirmExamSelection
@@ -178,6 +183,7 @@ private fun SuperEduApp(vm: MainViewModel) {
                                 ) { tab ->
                                     when (tab) {
                                         MainTab.HOME -> HomeDashboardScreen(
+                                            userName = activeUser?.name.orEmpty(),
                                             activeExam = activeExam,
                                             stats = stats,
                                             themeMode = themeMode,
@@ -188,6 +194,7 @@ private fun SuperEduApp(vm: MainViewModel) {
                                             onOpenNotifications = { vm.setShowNotifications(true) },
                                             onOpenVault = { vm.setShowSavedVault(true) },
                                             onOpenAdmin = { vm.setShowAdminPanel(true) },
+                                            onLogout = vm::logoutLocal,
                                             onJoinLiveClass = vm::requestPlayLecture,
                                             onOpenMainsDialog = { vm.setShowMainsDialog(true) },
                                             onToggleAffairBookmark = vm::toggleAffairBookmark,

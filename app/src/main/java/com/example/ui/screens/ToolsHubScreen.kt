@@ -504,7 +504,7 @@ private fun ChallengerDrillScreen(
     LaunchedEffect(phase) {
         if (phase == "radar") {
             delay(1800)
-            opponentName = listOf("Kavya_Topper_Udaipur", "Rohan_SSC_CGL", "Aarav_RAS_Jaipur").random()
+            opponentName = listOf("Kavya_RAS_Udaipur", "Rohan_RMS_Ajmer", "Aarav_RAS_Jaipur").random()
             phase = "battle"
         }
     }
@@ -524,7 +524,7 @@ private fun ChallengerDrillScreen(
                     }
                     Column(modifier = Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Finding live opponent...", style = MaterialTheme.typography.titleMedium, color = ElectricCyan, fontWeight = FontWeight.Bold)
-                        Text("Matching by RAS / SSC rating", style = MaterialTheme.typography.bodySmall, color = LocalSuperEduColors.current.subtleText)
+                        Text("Matching by RAS / Sainik / RMS rating", style = MaterialTheme.typography.bodySmall, color = LocalSuperEduColors.current.subtleText)
                     }
                 }
             }
@@ -592,7 +592,7 @@ private fun ChallengerDrillScreen(
 // 4. RANK CALCULATOR
 @Composable
 private fun RankCalculatorScreen(onBack: () -> Unit) {
-    var sheetUrl by remember { mutableStateOf("https://rpsc.rajasthan.gov.in/response/ras2026_demo") }
+    var sheetUrl by remember { mutableStateOf("") }
     var correctInput by remember { mutableStateOf("92") }
     var wrongInput by remember { mutableStateOf("18") }
     var scanning by remember { mutableStateOf(false) }
@@ -768,7 +768,7 @@ private fun AiTestGeneratorScreen(
                     Text("Generate Custom MCQs with Gemini AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ElectricCyan)
                     OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("Chapter / Topic") }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("RPSC RAS", "Class 8 NCERT", "Sainik", "SSC CGL").forEach { e ->
+                        listOf("RPSC RAS", "Sainik", "RMS / RIMC", "JNV", "Class 8–12").forEach { e ->
                             FilterChip(selected = examTag == e, onClick = { examTag = e }, label = { Text(e, fontSize = 11.sp) })
                         }
                     }

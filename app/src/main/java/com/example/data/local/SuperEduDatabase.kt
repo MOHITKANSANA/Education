@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [
+        UserProfileEntity::class,
         BatchEntity::class,
         LectureEntity::class,
         VideoProgressEntity::class,
@@ -20,7 +21,7 @@ import androidx.room.RoomDatabase
         CustomTrackItemEntity::class,
         PdfResourceEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SuperEduDatabase : RoomDatabase() {

@@ -11,6 +11,40 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface SuperEduDao {
 
+    // Local Users (Name + Mobile Number)
+    @Query("SELECT * FROM user_profiles ORDER BY joinedAt DESC")
+    fun observeAllUsers(): Flow<List<UserProfileEntity>>
+
+    @Query("SELECT * FROM user_profiles ORDER BY joinedAt DESC")
+    suspend fun getAllUsersOnce(): List<UserProfileEntity>
+
+    @Query("SELECT * FROM user_profiles WHERE isLoggedIn = 1 ORDER BY joinedAt DESC LIMIT 1")
+    fun observeActiveUser(): Flow<UserProfileEntity?>
+
+    @Query("SELECT * FROM user_profiles WHERE isLoggedIn = 1 ORDER BY joinedAt DESC LIMIT 1")
+    suspend fun getActiveUserOnce(): UserProfileEntity?
+
+    @Query("SELECT * FROM user_profiles WHERE mobileNumber = :mobile LIMIT 1")
+    suspend fun getUserByMobile(mobile: String): UserProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUser(user: UserProfileEntity): Long
+
+    @Update
+    suspend fun updateUser(user: UserProfileEntity)
+
+    @Delete
+    suspend fun deleteUser(user: UserProfileEntity)
+
+    @Query("UPDATE user_profiles SET isLoggedIn = 0")
+    suspend fun logoutAllUsers()
+
+    @Query("UPDATE user_profiles SET selectedExamId = :examId WHERE isLoggedIn = 1")
+    suspend fun updateActiveUserExam(examId: String)
+
+    @Query("DELETE FROM user_profiles")
+    suspend fun clearUsers()
+
     // Batches
     @Query("SELECT * FROM batches ORDER BY id ASC")
     fun observeBatches(): Flow<List<BatchEntity>>
@@ -87,6 +121,9 @@ interface SuperEduDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCurrentAffairs(items: List<CurrentAffairEntity>)
 
+    @Update
+    suspend fun updateCurrentAffair(item: CurrentAffairEntity)
+
     @Query("UPDATE current_affairs SET isBookmarked = :bookmarked WHERE id = :id")
     suspend fun setAffairBookmarked(id: Long, bookmarked: Boolean)
 
@@ -108,6 +145,9 @@ interface SuperEduDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQuestions(questions: List<QuestionEntity>)
+
+    @Update
+    suspend fun updateQuestion(question: QuestionEntity)
 
     @Query("UPDATE questions SET isBookmarked = :bookmarked WHERE id = :id")
     suspend fun setQuestionBookmarked(id: Long, bookmarked: Boolean)

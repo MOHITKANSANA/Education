@@ -35,9 +35,13 @@ import com.example.ui.components.GlassCard
 import com.example.ui.theme.*
 import com.example.util.YouTubeUtils
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun AdminPanelScreen(
+    users: List<UserProfileEntity>,
     batches: List<BatchEntity>,
     lectures: List<LectureEntity>,
     currentAffairs: List<CurrentAffairEntity>,
@@ -49,21 +53,22 @@ fun AdminPanelScreen(
     onDeleteBatch: (BatchEntity) -> Unit,
     onSaveLecture: (LectureEntity) -> Unit,
     onDeleteLecture: (LectureEntity) -> Unit,
-    onAddAffair: (CurrentAffairEntity) -> Unit,
+    onSaveAffair: (CurrentAffairEntity) -> Unit,
     onDeleteAffair: (CurrentAffairEntity) -> Unit,
-    onAddQuestion: (QuestionEntity) -> Unit,
+    onSaveQuestion: (QuestionEntity) -> Unit,
     onDeleteQuestion: (QuestionEntity) -> Unit,
+    onDeleteUser: (UserProfileEntity) -> Unit,
     onRefreshBackup: () -> Unit,
     onGetExportJson: suspend () -> String,
     onImportJson: (String) -> Unit,
-    onResetDemo: () -> Unit
+    onResetData: () -> Unit
 ) {
     BackHandler { onBack() }
 
     var unlocked by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
-    var activeTab by remember { mutableIntStateOf(0) } // 0=Stats, 1=Batches, 2=Lectures, 3=CA & MCQ, 4=DB Backup
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Students, 2=Batches, 3=Lectures, 4=CA&MCQ, 5=Backup
     val ext = LocalSuperEduColors.current
 
     Column(
@@ -83,7 +88,7 @@ fun AdminPanelScreen(
                 }
                 Column {
                     Text("Admin CMS Panel", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (unlocked) "Unlocked • Local Room DB Active" else "Protected • Demo PIN: 1234", style = MaterialTheme.typography.labelSmall, color = if (unlocked) EmeraldNeon else SaffronGold)
+                    Text(if (unlocked) "Full CRUD Unlocked • Local Room DB" else "Protected • Admin PIN: 1234", style = MaterialTheme.typography.labelSmall, color = if (unlocked) EmeraldNeon else SaffronGold)
                 }
             }
             if (unlocked) {
@@ -94,7 +99,6 @@ fun AdminPanelScreen(
         }
 
         if (!unlocked) {
-            // PIN Lock Pad
             Column(
                 modifier = Modifier.fillMaxSize().padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -108,7 +112,7 @@ fun AdminPanelScreen(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text("Enter Admin PIN", style = MaterialTheme.typography.headlineMedium)
-                Text("Use demo PIN: 1234", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                Text("Use PIN: 1234", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     repeat(4) { i ->
@@ -161,32 +165,34 @@ fun AdminPanelScreen(
             }
         } else {
             ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 12.dp) {
-                listOf("Overview", "Batches", "YT Lectures", "CA & MCQs", "DB Backup").forEachIndexed { idx, label ->
+                listOf("Overview", "Students (${users.size})", "Batches", "YT Lectures", "CA & MCQs", "DB Backup").forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
-                        if (idx == 4) onRefreshBackup()
+                        if (idx == 5) onRefreshBackup()
                     }, text = { Text(label, fontWeight = FontWeight.SemiBold) })
                 }
             }
 
             when (activeTab) {
-                0 -> AdminOverviewTab(batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
-                1 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
-                2 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
-                3 -> AdminAffairsQuestionsTab(currentAffairs, questions, onAddAffair, onDeleteAffair, onAddQuestion, onDeleteQuestion)
-                else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetDemo)
+                0 -> AdminOverviewTab(users.size, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
+                1 -> AdminStudentsTab(users, onDeleteUser)
+                2 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
+                3 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
+                4 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
+                else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
             }
         }
     }
 }
 
 @Composable
-private fun AdminOverviewTab(batchCount: Int, lectureCount: Int, pdfCount: Int, quizCount: Int, completedCount: Int) {
+private fun AdminOverviewTab(userCount: Int, batchCount: Int, lectureCount: Int, pdfCount: Int, quizCount: Int, completedCount: Int) {
     val stats = listOf(
+        Triple("Local Students", "$userCount", ElectricCyan to RoyalBlue),
         Triple("Total Batches", "$batchCount", RoyalBlue to DeepIndigo),
-        Triple("YouTube Lectures", "$lectureCount", RoseAlert to AmberFire),
-        Triple("PDFs / Notes", "$pdfCount", EmeraldNeon to TealGlow),
-        Triple("Total MCQs / OMR", "$quizCount", CyberViolet to MagentaPulse),
+        Triple("Lectures / YT", "$lectureCount", RoseAlert to AmberFire),
+        Triple("PDF Notes", "$pdfCount", EmeraldNeon to TealGlow),
+        Triple("MCQs / OMR", "$quizCount", CyberViolet to MagentaPulse),
         Triple("Completed Classes", "$completedCount", SaffronGold to AmberFire)
     )
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -194,13 +200,13 @@ private fun AdminOverviewTab(batchCount: Int, lectureCount: Int, pdfCount: Int, 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { (label, value, colors) ->
                     Surface(
-                        modifier = Modifier.weight(1f).height(110.dp),
+                        modifier = Modifier.weight(1f).height(106.dp),
                         shape = RoundedCornerShape(20.dp),
                         color = Color.Transparent
                     ) {
                         Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.first, colors.second))).padding(16.dp)) {
                             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                                Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f))
+                                Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.9f))
                                 Text(value, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
                             }
                         }
@@ -213,20 +219,60 @@ private fun AdminOverviewTab(batchCount: Int, lectureCount: Int, pdfCount: Int, 
 }
 
 @Composable
+private fun AdminStudentsTab(users: List<UserProfileEntity>, onDeleteUser: (UserProfileEntity) -> Unit) {
+    val formatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val ext = LocalSuperEduColors.current
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (users.isEmpty()) {
+            item { Text("No local students registered yet.", color = ext.subtleText) }
+        }
+        items(users, key = { it.id }) { u ->
+            GlassCard(cornerRadius = 16.dp, borderColor = if (u.isLoggedIn) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(u.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            if (u.isLoggedIn) {
+                                Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.2f)) {
+                                    Text("ACTIVE", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
+                        }
+                        Text("+91 ${u.mobileNumber} • Target: ${u.selectedExamId.uppercase()}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        Text("Joined: ${formatter.format(Date(u.joinedAt))}", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                    }
+                    IconButton(onClick = { onDeleteUser(u) }) {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove student", tint = RoseAlert)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AdminBatchesTab(batches: List<BatchEntity>, onSave: (BatchEntity) -> Unit, onDelete: (BatchEntity) -> Unit) {
+    var editingId by remember { mutableLongStateOf(0L) }
     var title by remember { mutableStateOf("") }
     var targetExam by remember { mutableStateOf("RPSC RAS") }
     var teacher by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var isKhazana by remember { mutableStateOf(false) }
 
+    fun resetForm() {
+        editingId = 0L; title = ""; targetExam = "RPSC RAS"; teacher = ""; description = ""; isKhazana = false
+    }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(cornerRadius = 18.dp, borderColor = if (editingId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add New Course / Batch", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (editingId > 0L) "Edit Batch #$editingId" else "Add New Course / Batch", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (editingId > 0L) TextButton(onClick = ::resetForm) { Text("Cancel") }
+                    }
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Batch Title") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = targetExam, onValueChange = { targetExam = it }, label = { Text("Target Exam") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = targetExam, onValueChange = { targetExam = it }, label = { Text("Target Exam (RAS/Sainik/RMS/RIMC/JNV/Class 8-12)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = teacher, onValueChange = { teacher = it }, label = { Text("Teacher Name") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -236,23 +282,26 @@ private fun AdminBatchesTab(batches: List<BatchEntity>, onSave: (BatchEntity) ->
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
-                                onSave(BatchEntity(title = title, targetExam = targetExam, teacherName = teacher.ifBlank { "SuperEdu Faculty" }, description = description.ifBlank { "Complete exam batch" }, isKhazana = isKhazana))
-                                title = ""; teacher = ""; description = ""
+                                onSave(BatchEntity(id = editingId, title = title, targetExam = targetExam, teacherName = teacher.ifBlank { "SuperEdu Faculty" }, description = description.ifBlank { "Complete syllabus batch" }, isKhazana = isKhazana))
+                                resetForm()
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text("Save Batch") }
+                    ) { Text(if (editingId > 0L) "Update Batch" else "Save Batch") }
                 }
             }
         }
         items(batches, key = { it.id }) { b ->
             GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(b.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text("${b.targetExam} • ${b.teacherName}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
                     }
+                    IconButton(onClick = {
+                        editingId = b.id; title = b.title; targetExam = b.targetExam; teacher = b.teacherName; description = b.description; isKhazana = b.isKhazana
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Batch", tint = SaffronGold) }
                     IconButton(onClick = { onDelete(b) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Batch", tint = RoseAlert) }
                 }
             }
@@ -267,22 +316,31 @@ private fun AdminLecturesTab(
     onSave: (LectureEntity) -> Unit,
     onDelete: (LectureEntity) -> Unit
 ) {
+    var editingId by remember { mutableLongStateOf(0L) }
     var selectedBatchId by remember { mutableLongStateOf(batches.firstOrNull()?.id ?: 1L) }
     var chapter by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var youtubeUrl by remember { mutableStateOf("") }
     var pdfLink by remember { mutableStateOf("") }
-    var speedText by remember { mutableStateOf("1.25") }
+    var speedText by remember { mutableStateOf("1.0") }
     var durationMin by remember { mutableStateOf("45") }
+    var isLive by remember { mutableStateOf(false) }
     var showBatchMenu by remember { mutableStateOf(false) }
 
     val extractedId = remember(youtubeUrl) { YouTubeUtils.extractVideoId(youtubeUrl) }
 
+    fun resetForm() {
+        editingId = 0L; chapter = ""; title = ""; youtubeUrl = ""; pdfLink = ""; speedText = "1.0"; durationMin = "45"; isLive = false
+    }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(cornerRadius = 18.dp, borderColor = if (editingId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add YouTube Video Lecture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (editingId > 0L) "Edit Lecture #$editingId" else "Add YouTube Video Lecture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (editingId > 0L) TextButton(onClick = ::resetForm) { Text("Cancel") }
+                    }
                     Box {
                         OutlinedButton(onClick = { showBatchMenu = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Batch: ${batches.find { it.id == selectedBatchId }?.title ?: "Select Batch"}")
@@ -298,11 +356,11 @@ private fun AdminLecturesTab(
                     OutlinedTextField(
                         value = youtubeUrl,
                         onValueChange = { youtubeUrl = it },
-                        label = { Text("YouTube URL / Live Link") },
+                        label = { Text("YouTube Video URL / Live Link") },
                         supportingText = {
                             if (youtubeUrl.isNotBlank()) {
                                 Text(
-                                    if (extractedId != null) "Valid YouTube ID: $extractedId" else "Could not detect standard YT ID (saved as custom URL)",
+                                    if (extractedId != null) "Valid YouTube ID: $extractedId" else "Saved as custom stream URL",
                                     color = if (extractedId != null) EmeraldNeon else SaffronGold
                                 )
                             }
@@ -314,11 +372,16 @@ private fun AdminLecturesTab(
                         OutlinedTextField(value = speedText, onValueChange = { speedText = it }, label = { Text("Default Speed") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = durationMin, onValueChange = { durationMin = it }, label = { Text("Duration (min)") }, modifier = Modifier.weight(1f))
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Mark as LIVE Class?")
+                        Switch(checked = isLive, onCheckedChange = { isLive = it })
+                    }
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
                                 onSave(
                                     LectureEntity(
+                                        id = editingId,
                                         batchId = selectedBatchId,
                                         chapterName = chapter.ifBlank { "Special Session" },
                                         title = title,
@@ -328,26 +391,30 @@ private fun AdminLecturesTab(
                                         pdfTitle = pdfLink.ifBlank { "Lecture_Notes.pdf" },
                                         pdfUrl = pdfLink.ifBlank { "local://notes.pdf" },
                                         defaultSpeed = speedText.toFloatOrNull()?.coerceIn(0.5f, 4.0f) ?: 1.0f,
-                                        durationSec = (durationMin.toIntOrNull() ?: 45) * 60
+                                        durationSec = (durationMin.toIntOrNull() ?: 45) * 60,
+                                        isLive = isLive
                                     )
                                 )
-                                chapter = ""; title = ""; youtubeUrl = ""; pdfLink = ""
+                                resetForm()
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("admin_save_lecture_btn"),
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text("Save Lecture (Live Immediately)", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (editingId > 0L) "Update Lecture" else "Save Lecture (Live Immediately)", fontWeight = FontWeight.Bold) }
                 }
             }
         }
         items(lectures, key = { it.id }) { l ->
             GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(l.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${l.chapterName} • YT: ${l.youtubeId.ifBlank { "Custom" }}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        Text("${l.chapterName} • ${if (l.youtubeId.isNotBlank()) "YT: ${l.youtubeId}" else "Add YT Link"}", style = MaterialTheme.typography.labelSmall, color = if (l.youtubeId.isNotBlank()) ElectricCyan else SaffronGold)
                     }
+                    IconButton(onClick = {
+                        editingId = l.id; selectedBatchId = l.batchId; chapter = l.chapterName; title = l.title; youtubeUrl = l.videoUrl; pdfLink = l.pdfTitle; speedText = l.defaultSpeed.toString(); durationMin = (l.durationSec / 60).toString(); isLive = l.isLive
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Lecture", tint = SaffronGold) }
                     IconButton(onClick = { onDelete(l) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Lecture", tint = RoseAlert) }
                 }
             }
@@ -359,13 +426,19 @@ private fun AdminLecturesTab(
 private fun AdminAffairsQuestionsTab(
     affairs: List<CurrentAffairEntity>,
     questions: List<QuestionEntity>,
-    onAddAffair: (CurrentAffairEntity) -> Unit,
+    onSaveAffair: (CurrentAffairEntity) -> Unit,
     onDeleteAffair: (CurrentAffairEntity) -> Unit,
-    onAddQuestion: (QuestionEntity) -> Unit,
+    onSaveQuestion: (QuestionEntity) -> Unit,
     onDeleteQuestion: (QuestionEntity) -> Unit
 ) {
+    var editingAffairId by remember { mutableLongStateOf(0L) }
     var headline by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
+    var caCategory by remember { mutableStateOf("Rajasthan") }
+
+    var editingQId by remember { mutableLongStateOf(0L) }
+    var qSubject by remember { mutableStateOf("Rajasthan GK") }
+    var qExam by remember { mutableStateOf("RPSC RAS") }
     var qText by remember { mutableStateOf("") }
     var optA by remember { mutableStateOf("") }
     var optB by remember { mutableStateOf("") }
@@ -376,27 +449,42 @@ private fun AdminAffairsQuestionsTab(
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(cornerRadius = 18.dp, borderColor = if (editingAffairId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add Daily Current Affair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(if (editingAffairId > 0L) "Edit Current Affair" else "Add Current Affair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (editingAffairId > 0L) TextButton(onClick = { editingAffairId = 0L; headline = ""; summary = "" }) { Text("Cancel") }
+                    }
                     OutlinedTextField(value = headline, onValueChange = { headline = it }, label = { Text("Headline") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("1-line Summary") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Summary") }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Rajasthan", "National").forEach { c ->
+                            FilterChip(selected = caCategory == c, onClick = { caCategory = c }, label = { Text(c) })
+                        }
+                    }
                     Button(
                         onClick = {
                             if (headline.isNotBlank()) {
-                                onAddAffair(CurrentAffairEntity(headline = headline, date = "Today • Admin", category = "Rajasthan", summary = summary))
-                                headline = ""; summary = ""
+                                onSaveAffair(CurrentAffairEntity(id = editingAffairId, headline = headline, date = "Updated • Admin", category = caCategory, summary = summary))
+                                editingAffairId = 0L; headline = ""; summary = ""
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Publish Current Affair") }
+                    ) { Text(if (editingAffairId > 0L) "Update Affair" else "Publish Current Affair") }
                 }
             }
         }
         item {
-            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(cornerRadius = 18.dp, borderColor = if (editingQId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add MCQ / OMR Question", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(if (editingQId > 0L) "Edit MCQ / OMR Question" else "Add MCQ / OMR Question", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (editingQId > 0L) TextButton(onClick = { editingQId = 0L; qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = "" }) { Text("Cancel") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = qSubject, onValueChange = { qSubject = it }, label = { Text("Subject") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = qExam, onValueChange = { qExam = it }, label = { Text("Exam") }, modifier = Modifier.weight(1f))
+                    }
                     OutlinedTextField(value = qText, onValueChange = { qText = it }, label = { Text("Question Prompt") }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A") }, modifier = Modifier.weight(1f))
@@ -415,10 +503,11 @@ private fun AdminAffairsQuestionsTab(
                     Button(
                         onClick = {
                             if (qText.isNotBlank() && optA.isNotBlank()) {
-                                onAddQuestion(
+                                onSaveQuestion(
                                     QuestionEntity(
-                                        subjectTag = "Admin GK",
-                                        examTag = "RAS/OMR",
+                                        id = editingQId,
+                                        subjectTag = qSubject,
+                                        examTag = qExam,
                                         category = "OMR",
                                         questionText = qText,
                                         optionA = optA,
@@ -429,26 +518,33 @@ private fun AdminAffairsQuestionsTab(
                                         explanation = explanation
                                     )
                                 )
-                                qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""
+                                editingQId = 0L; qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Add Question to OMR Bank") }
+                    ) { Text(if (editingQId > 0L) "Update Question" else "Add Question to OMR Bank") }
                 }
             }
         }
         items(affairs, key = { "ca_${it.id}" }) { a ->
             GlassCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(a.headline, fontFamily = DevanagariFontFamily, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { editingAffairId = a.id; headline = a.headline; summary = a.summary; caCategory = a.category }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = SaffronGold)
+                    }
                     IconButton(onClick = { onDeleteAffair(a) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = RoseAlert) }
                 }
             }
         }
-        items(questions.take(6), key = { "q_${it.id}" }) { q ->
+        items(questions, key = { "q_${it.id}" }) { q ->
             GlassCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(q.questionText, fontFamily = DevanagariFontFamily, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        editingQId = q.id; qSubject = q.subjectTag; qExam = q.examTag; qText = q.questionText
+                        optA = q.optionA; optB = q.optionB; optC = q.optionC; optD = q.optionD; correctIdx = q.correctIndex; explanation = q.explanation
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = SaffronGold) }
                     IconButton(onClick = { onDeleteQuestion(q) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = RoseAlert) }
                 }
             }
@@ -461,7 +557,7 @@ private fun AdminBackupTab(
     backupJson: String,
     onGetExportJson: suspend () -> String,
     onImportJson: (String) -> Unit,
-    onResetDemo: () -> Unit
+    onResetData: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -515,11 +611,11 @@ private fun AdminBackupTab(
                     modifier = Modifier.weight(1f)
                 ) { Text("Copy / Share") }
                 OutlinedButton(
-                    onClick = onResetDemo,
+                    onClick = onResetData,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseAlert),
                     border = BorderStroke(1.dp, RoseAlert),
                     modifier = Modifier.weight(1f)
-                ) { Text("Reset Demo") }
+                ) { Text("Reset Data") }
             }
         }
         item {

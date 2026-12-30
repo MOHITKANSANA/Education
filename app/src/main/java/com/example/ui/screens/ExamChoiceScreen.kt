@@ -98,7 +98,7 @@ fun ExamChoiceScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search RAS, NCERT, Sainik, SSC, REET...") },
+                    placeholder = { Text("Search RAS, Sainik, RMS, RIMC, JNV, Class 8–12...") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search Exams", tint = ElectricCyan) },
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
@@ -194,7 +194,7 @@ fun ExamChoiceScreen(
                                         color = WarmGold
                                     )
                                     Text(
-                                        text = "41 Districts Updated • Daily Mains Q • Audio Notes",
+                                        text = "Rajasthan GK • Polity • History • Daily Mains Q",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color.White.copy(alpha = 0.9f)
                                     )
@@ -298,12 +298,12 @@ private fun ExamGridCard(
     modifier: Modifier = Modifier
 ) {
     val icon: ImageVector = when (exam.id) {
-        "ncert" -> Icons.Filled.MenuBook
         "sainik" -> Icons.Filled.MilitaryTech
-        "ssc" -> Icons.Filled.WorkspacePremium
-        "railways" -> Icons.Filled.Train
-        "reet" -> Icons.Filled.School
-        else -> Icons.Filled.Biotech
+        "rms" -> Icons.Filled.Shield
+        "rimc" -> Icons.Filled.WorkspacePremium
+        "jnv" -> Icons.Filled.School
+        "class_8", "class_9", "class_10", "class_11", "class_12" -> Icons.Filled.MenuBook
+        else -> Icons.Filled.AutoAwesome
     }
     val borderColor by animateColorAsState(
         targetValue = if (isSelected) EmeraldNeon else Color.White.copy(alpha = 0.16f),

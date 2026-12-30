@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 
 enum class AppScreen {
     SPLASH,
+    AUTH,
     EXAM_CHOICE,
     MAIN
 }
@@ -71,13 +72,16 @@ data class ExamOption(
 )
 
 val EXAM_CATALOG = listOf(
-    ExamOption("ras", "RPSC RAS", "RAS", "Foundation + Prelims + Mains • 41 Districts Updated", 0xFFF59E0B, 0xFFEA580C, true),
-    ExamOption("ncert", "Class 8–12 NCERT", "NCERT", "Foundation • Polity, Geo & Science", 0xFF10B981, 0xFF0D9488),
-    ExamOption("sainik", "Sainik / Navodaya", "SAINIK", "OMR Special • Maths & Mental Ability", 0xFF2563EB, 0xFF06B6D4),
-    ExamOption("ssc", "SSC CGL / CHSL / CPO", "SSC", "Quant, Reasoning, Vocab & GS", 0xFF7C3AED, 0xFF4338CA),
-    ExamOption("railways", "Railways (NTPC / Grp D)", "RRB", "CBT-1 & 2 High-Yield Drills", 0xFFEA580C, 0xFFDC2626),
-    ExamOption("reet", "REET / Patwar / CET", "RAJ", "Rajasthan State Exam Booster", 0xFFE11D48, 0xFFF59E0B),
-    ExamOption("neet_jee", "NEET / JEE Foundation", "JEE/NEET", "Physics, Chem & Bio Core", 0xFF1E293B, 0xFF22C55E)
+    ExamOption("ras", "RPSC RAS", "RAS", "Prelims + Mains • Rajasthan GK, Polity & History", 0xFFF59E0B, 0xFFEA580C, true),
+    ExamOption("sainik", "Sainik School (AISSEE)", "SAINIK", "Class 6 & 9 • Maths, Reasoning & OMR", 0xFF2563EB, 0xFF06B6D4),
+    ExamOption("rms", "RMS (राष्ट्रीय मिलिट्री स्कूल)", "RMS", "Chail, Ajmer, Belgaum, Bengaluru, Dholpur", 0xFF10B981, 0xFF0D9488),
+    ExamOption("rimc", "RIMC (Dehradun)", "RIMC", "राष्ट्रीय इंडियन मिलिट्री कॉलेज • Maths & English", 0xFF7C3AED, 0xFF4338CA),
+    ExamOption("jnv", "JNV (नवोदय विद्यालय)", "JNV", "जवाहर नवोदय • JNVST Class 6 & 9", 0xFFE11D48, 0xFFF59E0B),
+    ExamOption("class_8", "Class 8 (NCERT / RBSE)", "Class 8", "Polity, Science, Maths & Hamara Rajasthan", 0xFF0EA5E9, 0xFF1E3A8A),
+    ExamOption("class_9", "Class 9 (NCERT / RBSE)", "Class 9", "Board Foundation & RAS Base", 0xFF14B8A6, 0xFF0F766E),
+    ExamOption("class_10", "Class 10 (Board Special)", "Class 10", "RBSE / CBSE Complete Syllabus", 0xFFEA580C, 0xFFDC2626),
+    ExamOption("class_11", "Class 11 (Arts / Sci)", "Class 11", "Polity, Geography, History & Core", 0xFF8B5CF6, 0xFFEC4899),
+    ExamOption("class_12", "Class 12 (Board + RAS)", "Class 12", "Board Mastery + Competitive Foundation", 0xFF1E293B, 0xFF22C55E)
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -89,6 +93,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val themeMode: StateFlow<AppThemeMode> = themePrefs.themeMode.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), AppThemeMode.DARK
+    )
+
+    val allUsers: StateFlow<List<UserProfileEntity>> = repository.allUsers.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    val activeUser: StateFlow<UserProfileEntity?> = repository.activeUser.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), null
     )
 
     val batches: StateFlow<List<BatchEntity>> = repository.batches.stateIn(
@@ -208,7 +220,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureSeeded()
             val savedExam = themePrefs.selectedExam.first()
-            if (savedExam.isNotBlank()) {
+            if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) {
                 _selectedExamId.value = savedExam
             }
         }
@@ -228,13 +240,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun finishSplash() {
         viewModelScope.launch {
+            val user = repository.activeUser.first()
             val savedExam = themePrefs.selectedExam.first()
-            if (savedExam.isNotBlank()) {
-                _selectedExamId.value = savedExam
-                _currentScreen.value = AppScreen.EXAM_CHOICE
+            if (user != null) {
+                if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) {
+                    _selectedExamId.value = savedExam
+                    _currentScreen.value = AppScreen.MAIN
+                } else {
+                    _currentScreen.value = AppScreen.EXAM_CHOICE
+                }
             } else {
-                _currentScreen.value = AppScreen.EXAM_CHOICE
+                _currentScreen.value = AppScreen.AUTH
             }
+        }
+    }
+
+    fun signUpLocal(name: String, mobile: String) {
+        viewModelScope.launch {
+            val user = repository.signUpOrLoginLocal(name, mobile)
+            _selectedExamId.value = user.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } } ?: "ras"
+            triggerConfetti()
+            showToast("स्वागत है, ${user.name}! Saved locally.")
+            _currentScreen.value = AppScreen.EXAM_CHOICE
+        }
+    }
+
+    fun logoutLocal() {
+        viewModelScope.launch {
+            repository.logoutLocal()
+            _showAdminPanel.value = false
+            _activeLecture.value = null
+            _currentScreen.value = AppScreen.AUTH
+            showToast("Logged out of local account")
         }
     }
 
@@ -267,10 +304,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch { themePrefs.setThemeMode(next) }
         showToast("Theme: ${next.label} Mode")
-    }
-
-    fun setThemeMode(mode: AppThemeMode) {
-        viewModelScope.launch { themePrefs.setThemeMode(mode) }
     }
 
     fun selectTab(tab: MainTab) {
@@ -321,11 +354,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activeLecture.value = lecture
     }
 
-    fun openLectureDirectly(lecture: LectureEntity, engine: PlayerEngineMode = PlayerEngineMode.YOUTUBE_EMBED) {
-        _activePlayerEngine.value = engine
-        _activeLecture.value = lecture
-    }
-
     fun closeVideoPlayer() {
         _activeLecture.value = null
     }
@@ -365,8 +393,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendChat(lectureId: Long, message: String, timeLabel: String) {
         if (message.isBlank()) return
+        val senderName = activeUser.value?.name?.ifBlank { "Student" } ?: "Student"
         viewModelScope.launch {
-            repository.sendChatMessage(lectureId, "Champion (You)", message.trim(), timeLabel)
+            repository.sendChatMessage(lectureId, senderName, message.trim(), timeLabel)
         }
     }
 
@@ -507,11 +536,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Admin CRUD
+    // Admin Full CRUD
     fun adminSaveBatch(batch: BatchEntity) {
         viewModelScope.launch {
             repository.saveBatch(batch)
-            showToast("Batch saved!")
+            showToast(if (batch.id == 0L) "Batch added!" else "Batch updated!")
             refreshBackupPreview()
         }
     }
@@ -527,7 +556,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun adminSaveLecture(lecture: LectureEntity, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val ok = repository.saveLecture(lecture)
-            showToast(if (ok) "Lecture saved & live for students!" else "Saved with custom stream URL")
+            showToast(if (lecture.id == 0L) "Lecture published!" else "Lecture updated!")
             refreshBackupPreview()
             onDone(ok)
         }
@@ -541,10 +570,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun adminAddCurrentAffair(item: CurrentAffairEntity) {
+    fun adminSaveCurrentAffair(item: CurrentAffairEntity) {
         viewModelScope.launch {
-            repository.addCurrentAffair(item)
-            showToast("Current Affair published!")
+            repository.saveCurrentAffair(item)
+            showToast(if (item.id == 0L) "Current Affair published!" else "Current Affair updated!")
             refreshBackupPreview()
         }
     }
@@ -552,14 +581,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun adminDeleteCurrentAffair(item: CurrentAffairEntity) {
         viewModelScope.launch {
             repository.deleteCurrentAffair(item)
+            showToast("Current Affair deleted")
             refreshBackupPreview()
         }
     }
 
-    fun adminAddQuestion(q: QuestionEntity) {
+    fun adminSaveQuestion(q: QuestionEntity) {
         viewModelScope.launch {
-            repository.addQuestion(q)
-            showToast("MCQ / OMR question added!")
+            repository.saveQuestion(q)
+            showToast(if (q.id == 0L) "MCQ added to OMR Bank!" else "MCQ updated!")
             refreshBackupPreview()
         }
     }
@@ -567,6 +597,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun adminDeleteQuestion(q: QuestionEntity) {
         viewModelScope.launch {
             repository.deleteQuestion(q)
+            showToast("Question deleted")
+            refreshBackupPreview()
+        }
+    }
+
+    fun adminDeleteUser(user: UserProfileEntity) {
+        viewModelScope.launch {
+            repository.deleteUser(user)
+            showToast("Removed ${user.name}")
             refreshBackupPreview()
         }
     }
@@ -592,10 +631,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun resetDemoData() {
+    fun resetAuthenticData() {
         viewModelScope.launch {
-            repository.resetAllDemoData()
-            showToast("Demo data reset to defaults!")
+            repository.resetAllAuthenticData()
+            showToast("Authentic syllabus data restored!")
             refreshBackupPreview()
         }
     }

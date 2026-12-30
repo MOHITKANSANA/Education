@@ -192,7 +192,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "RAS • Foundation • SSC • All Exams in One Universe",
+                    text = "RPSC RAS • Sainik • RMS • RIMC • JNV • Class 8–12",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFCBD5E1),
                     textAlign = TextAlign.Center,

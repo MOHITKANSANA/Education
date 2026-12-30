@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun HomeDashboardScreen(
+    userName: String,
     activeExam: ExamOption,
     stats: StudyStatEntity,
     themeMode: AppThemeMode,
@@ -56,6 +57,7 @@ fun HomeDashboardScreen(
     onOpenNotifications: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenAdmin: () -> Unit,
+    onLogout: () -> Unit,
     onJoinLiveClass: (LectureEntity) -> Unit,
     onOpenMainsDialog: () -> Unit,
     onToggleAffairBookmark: (CurrentAffairEntity) -> Unit,
@@ -107,7 +109,7 @@ fun HomeDashboardScreen(
                         }
                         Column {
                             Text(
-                                text = "नमस्ते, Champion!",
+                                text = "नमस्ते, ${userName.ifBlank { "Student" }}!",
                                 fontFamily = DevanagariFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
@@ -178,6 +180,14 @@ fun HomeDashboardScreen(
                                 contentDescription = "Toggle Theme (${themeMode.label})",
                                 tint = SaffronGold,
                                 modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        IconButton(onClick = onLogout, modifier = Modifier.testTag("logout_btn")) {
+                            Icon(
+                                Icons.Filled.Logout,
+                                contentDescription = "Logout Local Account",
+                                tint = RoseAlert,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -333,7 +343,7 @@ fun HomeDashboardScreen(
                         }
                         Column {
                             Text("Admin CMS & Backup Panel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Add YouTube lectures, batches, MCQs & export JSON (PIN: 1234)", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                            Text("Manage Batches, YouTube Lectures, Students & JSON Backup (PIN: 1234)", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
                         }
                     }
                     Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = SaffronGold)
