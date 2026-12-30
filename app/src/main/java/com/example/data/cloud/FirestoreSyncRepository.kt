@@ -405,4 +405,216 @@ class FirestoreSyncRepository(
             Result.failure(e)
         }
     }
+
+    // --- Shared CMS Lectures (Video + Google Drive PDF for ALL students) ---
+
+    fun observePublishedLectures(): Flow<List<CloudLecture>> =
+        db.collection("cms_lectures")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudLecture::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_lectures")
+                }
+                throw error
+            }
+
+    suspend fun saveCmsLecture(
+        cloudId: String,
+        batchId: Long,
+        chapterName: String,
+        title: String,
+        teacherName: String,
+        videoUrl: String,
+        youtubeId: String,
+        pdfTitle: String,
+        pdfUrl: String,
+        defaultSpeed: Float,
+        durationSec: Int,
+        live: Boolean,
+        published: Boolean = true,
+    ): Result<String> {
+        var docPath = "cms_lectures"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_lectures")
+            val docRef = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            docPath = docRef.path
+            val exists = cloudId.isNotBlank() && docRef.get().await().exists()
+            val safeChapter = chapterName.trim().take(150).ifBlank { "Special Session" }
+            val safeTitle = title.trim().take(250).ifBlank { "Untitled Lecture" }
+            val safeTeacher = teacherName.trim().take(120).ifBlank { "SuperEdu Faculty" }
+            val safeVideoUrl = videoUrl.trim().take(1000)
+            val safeYtId = youtubeId.trim().take(64)
+            val safePdfTitle = pdfTitle.trim().take(200).ifBlank { "Lecture_Notes.pdf" }
+            val safePdfUrl = pdfUrl.trim().take(1200)
+            val safeSpeed = defaultSpeed.toDouble().coerceIn(0.5, 4.0)
+            val safeDuration = durationSec.toLong().coerceIn(0L, 86_400L)
+
+            if (!exists) {
+                docRef.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "batchId" to batchId.coerceIn(0L, 100_000L),
+                        "chapterName" to safeChapter,
+                        "title" to safeTitle,
+                        "teacherName" to safeTeacher,
+                        "videoUrl" to safeVideoUrl,
+                        "youtubeId" to safeYtId,
+                        "pdfTitle" to safePdfTitle,
+                        "pdfUrl" to safePdfUrl,
+                        "defaultSpeed" to safeSpeed,
+                        "durationSec" to safeDuration,
+                        "live" to live,
+                        "published" to published,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                docRef.update(
+                    mapOf(
+                        "batchId" to batchId.coerceIn(0L, 100_000L),
+                        "chapterName" to safeChapter,
+                        "title" to safeTitle,
+                        "teacherName" to safeTeacher,
+                        "videoUrl" to safeVideoUrl,
+                        "youtubeId" to safeYtId,
+                        "pdfTitle" to safePdfTitle,
+                        "pdfUrl" to safePdfUrl,
+                        "defaultSpeed" to safeSpeed,
+                        "durationSec" to safeDuration,
+                        "live" to live,
+                        "published" to published,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsLecture(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_lectures/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_lectures").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Shared Online OMR Tests (Admin Answer Key published to ALL students) ---
+
+    fun observePublishedOmrTests(): Flow<List<CloudOmrTest>> =
+        db.collection("cms_omr_tests")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudOmrTest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_omr_tests")
+                }
+                throw error
+            }
+
+    suspend fun saveCmsOmrTest(
+        cloudId: String,
+        title: String,
+        examTag: String,
+        questionCount: Int,
+        marksPerCorrect: Float,
+        negativeMarks: Float,
+        answerKey: String,
+        published: Boolean,
+    ): Result<String> {
+        var docPath = "cms_omr_tests"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_omr_tests")
+            val docRef = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            docPath = docRef.path
+            val exists = cloudId.isNotBlank() && docRef.get().await().exists()
+            val safeTitle = title.trim().take(200).ifBlank { "OMR Mock Test" }
+            val safeExam = examTag.trim().take(80).ifBlank { "RPSC RAS" }
+            val safeCount = questionCount.toLong().coerceIn(1L, 300L)
+            val safePos = marksPerCorrect.toDouble().coerceIn(0.25, 20.0)
+            val safeNeg = negativeMarks.toDouble().coerceIn(0.0, 10.0)
+            val safeKey = answerKey.uppercase().filter { it in "ABCD-" }.take(300)
+
+            if (!exists) {
+                docRef.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "title" to safeTitle,
+                        "examTag" to safeExam,
+                        "questionCount" to safeCount,
+                        "marksPerCorrect" to safePos,
+                        "negativeMarks" to safeNeg,
+                        "answerKey" to safeKey,
+                        "published" to published,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                docRef.update(
+                    mapOf(
+                        "title" to safeTitle,
+                        "examTag" to safeExam,
+                        "questionCount" to safeCount,
+                        "marksPerCorrect" to safePos,
+                        "negativeMarks" to safeNeg,
+                        "answerKey" to safeKey,
+                        "published" to published,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsOmrTest(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_omr_tests/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_omr_tests").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
 }

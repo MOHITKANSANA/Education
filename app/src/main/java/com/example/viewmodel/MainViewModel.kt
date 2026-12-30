@@ -40,10 +40,10 @@ enum class ToolDestination {
     AI_TEST_GEN
 }
 
-enum class PlayerEngineMode(val title: String, val subtitle: String) {
-    ULTRA_HD("Player 1 (Ultra HD)", "Full 0.5x–4x Speed Engine • Adaptive Bitrate"),
-    DATA_SAVER("Player 2 (Data Saver)", "Low Data Podcast & Slide Mode • 4x Speed"),
-    YOUTUBE_EMBED("YouTube Embedded", "Official IFrame Player API • Up to 2x native")
+enum class PlayerEngineMode(val title: String, val shortLabel: String, val subtitle: String) {
+    VIDEO_PLUS_PDF("Player 1: Video + PDF", "P1 Video+PDF", "YouTube video + Clean Google Drive PDF below"),
+    VIDEO_ONLY("Player 2: Video Only", "P2 Cinema", "Distraction-free theater mode • 0.5x–4x speed"),
+    PDF_NOTES_AUDIO("Player 3: PDF + Audio", "P3 Studio", "Thin animated Audio bar + PDF + Notes")
 }
 
 sealed interface AiDoubtUiState {
@@ -173,6 +173,14 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
+    val omrTests: StateFlow<List<OmrTestEntity>> = repository.omrTests.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val publishedOmrTests: StateFlow<List<OmrTestEntity>> = repository.publishedOmrTests.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
     val studentDisplayName: StateFlow<String> = cloudProfileState
         .map { state ->
             val cloudName = (state as? CloudUiState.Success)?.data?.displayName
@@ -210,7 +218,7 @@ class MainViewModel(
     private val _activeLecture = MutableStateFlow<LectureEntity?>(null)
     val activeLecture: StateFlow<LectureEntity?> = _activeLecture.asStateFlow()
 
-    private val _activePlayerEngine = MutableStateFlow(PlayerEngineMode.ULTRA_HD)
+    private val _activePlayerEngine = MutableStateFlow(PlayerEngineMode.VIDEO_PLUS_PDF)
     val activePlayerEngine: StateFlow<PlayerEngineMode> = _activePlayerEngine.asStateFlow()
 
     // Global sheets & modals
@@ -228,6 +236,9 @@ class MainViewModel(
 
     private val _showMainsDialog = MutableStateFlow(false)
     val showMainsDialog: StateFlow<Boolean> = _showMainsDialog.asStateFlow()
+
+    private val _showPinkOmrPage = MutableStateFlow(false)
+    val showPinkOmrPage: StateFlow<Boolean> = _showPinkOmrPage.asStateFlow()
 
     // Tests override (for launching AI generated questions directly)
     private val _activeOmrOverride = MutableStateFlow<List<QuestionEntity>?>(null)
@@ -294,6 +305,72 @@ class MainViewModel(
                 Log.w("MainViewModel", "Initial cloud profile sync deferred: ${err.message}")
             }
         }
+
+        // Real-time sync of admin-published lectures (Video + Google Drive PDF) for all students
+        viewModelScope.launch {
+            cloudRepo.observePublishedLectures()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS lectures stream error", firestoreError ?: error)
+                }
+                .collect { cloudLectures ->
+                    cloudLectures.forEach { cl ->
+                        if (cl.id.isNotBlank()) {
+                            repository.upsertLectureFromCloud(
+                                cloudId = cl.id,
+                                incoming = LectureEntity(
+                                    cloudId = cl.id,
+                                    batchId = cl.batchId,
+                                    chapterName = cl.chapterName,
+                                    title = cl.title,
+                                    teacherName = cl.teacherName,
+                                    videoUrl = cl.videoUrl,
+                                    youtubeId = cl.youtubeId,
+                                    pdfTitle = cl.pdfTitle,
+                                    pdfUrl = cl.pdfUrl,
+                                    defaultSpeed = cl.defaultSpeed.toFloat(),
+                                    durationSec = cl.durationSec.toInt(),
+                                    isLive = cl.live
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Real-time sync of admin-published Online OMR tests for all students
+        viewModelScope.launch {
+            cloudRepo.observePublishedOmrTests()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS OMR tests stream error", firestoreError ?: error)
+                }
+                .collect { cloudTests ->
+                    cloudTests.forEach { ct ->
+                        if (ct.id.isNotBlank()) {
+                            repository.upsertOmrFromCloud(
+                                cloudId = ct.id,
+                                incoming = OmrTestEntity(
+                                    cloudId = ct.id,
+                                    title = ct.title,
+                                    examTag = ct.examTag,
+                                    questionCount = ct.questionCount.toInt(),
+                                    marksPerCorrect = ct.marksPerCorrect.toFloat(),
+                                    negativeMarks = ct.negativeMarks.toFloat(),
+                                    answerKey = ct.answerKey,
+                                    isPublished = ct.published
+                                )
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     fun triggerConfetti() {
@@ -353,9 +430,11 @@ class MainViewModel(
     }
 
     fun openOmrShortcut() {
-        _activeOmrOverride.value = null
-        _launchOmrImmediately.value = true
-        _selectedTab.value = MainTab.TESTS
+        _showPinkOmrPage.value = true
+    }
+
+    fun setShowPinkOmrPage(show: Boolean) {
+        _showPinkOmrPage.value = show
     }
 
     fun consumeOmrShortcut() {
@@ -626,17 +705,78 @@ class MainViewModel(
 
     fun adminSaveLecture(lecture: LectureEntity, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = repository.saveLecture(lecture)
-            showToast(if (lecture.id == 0L) "Lecture published!" else "Lecture updated!")
+            val saved = repository.saveLectureWithId(lecture)
+            val syncRes = cloudRepo.saveCmsLecture(
+                cloudId = saved.cloudId,
+                batchId = saved.batchId,
+                chapterName = saved.chapterName,
+                title = saved.title,
+                teacherName = saved.teacherName,
+                videoUrl = saved.videoUrl,
+                youtubeId = saved.youtubeId,
+                pdfTitle = saved.pdfTitle,
+                pdfUrl = saved.pdfUrl,
+                defaultSpeed = saved.defaultSpeed,
+                durationSec = saved.durationSec,
+                live = saved.isLive,
+                published = true
+            )
+            syncRes.onSuccess { cloudId ->
+                if (saved.cloudId != cloudId) {
+                    repository.saveLectureWithId(saved.copy(cloudId = cloudId))
+                }
+                showToast(if (lecture.id == 0L) "Lecture + Drive PDF synced to Cloud!" else "Cloud Lecture updated!")
+            }.onFailure {
+                showToast("Saved locally (Cloud requires admin Google account)")
+            }
             refreshBackupPreview()
-            onDone(ok)
+            onDone(true)
         }
     }
 
     fun adminDeleteLecture(lecture: LectureEntity) {
         viewModelScope.launch {
             repository.deleteLecture(lecture)
+            if (lecture.cloudId.isNotBlank()) {
+                cloudRepo.deleteCmsLecture(lecture.cloudId)
+            }
             showToast("Lecture deleted")
+            refreshBackupPreview()
+        }
+    }
+
+    fun adminSaveOmrTest(test: OmrTestEntity) {
+        viewModelScope.launch {
+            val saved = repository.saveOmrTest(test)
+            val syncRes = cloudRepo.saveCmsOmrTest(
+                cloudId = saved.cloudId,
+                title = saved.title,
+                examTag = saved.examTag,
+                questionCount = saved.questionCount,
+                marksPerCorrect = saved.marksPerCorrect,
+                negativeMarks = saved.negativeMarks,
+                answerKey = saved.answerKey,
+                published = saved.isPublished
+            )
+            syncRes.onSuccess { cloudId ->
+                if (saved.cloudId != cloudId) {
+                    repository.saveOmrTest(saved.copy(cloudId = cloudId))
+                }
+                showToast(if (test.id == 0L) "Online OMR Test synced to Cloud!" else "Online OMR Test updated!")
+            }.onFailure {
+                showToast("OMR saved locally (Cloud requires admin Google account)")
+            }
+            refreshBackupPreview()
+        }
+    }
+
+    fun adminDeleteOmrTest(test: OmrTestEntity) {
+        viewModelScope.launch {
+            repository.deleteOmrTest(test)
+            if (test.cloudId.isNotBlank()) {
+                cloudRepo.deleteCmsOmrTest(test.cloudId)
+            }
+            showToast("OMR Test deleted")
             refreshBackupPreview()
         }
     }

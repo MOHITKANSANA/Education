@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -41,7 +42,8 @@ fun TestsOmrScreen(
     onToggleBookmark: (QuestionEntity) -> Unit,
     onMarkMistake: (QuestionEntity, Boolean) -> Unit,
     onRewardXp: (Int, Int) -> Unit,
-    onTriggerConfetti: () -> Unit
+    onTriggerConfetti: () -> Unit,
+    onOpenPinkOmr: () -> Unit = {}
 ) {
     var selectedCategory by remember { mutableStateOf("All") }
     var isOmrMode by remember { mutableStateOf(true) }
@@ -86,6 +88,81 @@ fun TestsOmrScreen(
                 }
                 if (!overrideQuestions.isNullOrEmpty()) {
                     TextButton(onClick = { onClearOverride(); responses = emptyMap(); submitted = false }) { Text("Exit AI Test") }
+                }
+            }
+        }
+
+        // Featured Pink OMR Studio Banner (Online Admin Key + Offline Self-Check)
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenPinkOmr)
+                    .testTag("open_pink_omr_card")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFFBE185D), Color(0xFFEC4899), Color(0xFF9333EA))
+                            )
+                        )
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.22f)
+                            ) {
+                                Text(
+                                    "NEW • ANIMATED",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                "Open New Pink OMR Studio",
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 16.sp
+                            )
+                            Text(
+                                "Online (Admin Answer Key) • Offline (Self Check)",
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.GridOn,
+                                    contentDescription = "Open Pink OMR Studio",
+                                    tint = Color(0xFFBE185D),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

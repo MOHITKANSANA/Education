@@ -73,3 +73,40 @@ data class CloudBookmark(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CloudLecture(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val batchId: Long = 1L,
+    val chapterName: String = "",
+    val title: String = "",
+    val teacherName: String = "",
+    val videoUrl: String = "",
+    val youtubeId: String = "",
+    val pdfTitle: String = "",
+    val pdfUrl: String = "",
+    val defaultSpeed: Double = 1.0,
+    val durationSec: Long = 2700L,
+    val live: Boolean = false,
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudOmrTest(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val title: String = "",
+    val examTag: String = "RPSC RAS",
+    val questionCount: Long = 10L,
+    val marksPerCorrect: Double = 2.0,
+    val negativeMarks: Double = 0.66,
+    val answerKey: String = "",
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)

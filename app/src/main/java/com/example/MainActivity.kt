@@ -176,6 +176,8 @@ private fun SuperEduApp(
     val stats by vm.stats.collectAsStateWithLifecycle()
     val customTrackItems by vm.customTrackItems.collectAsStateWithLifecycle()
     val pdfLibrary by vm.pdfLibrary.collectAsStateWithLifecycle()
+    val omrTests by vm.omrTests.collectAsStateWithLifecycle()
+    val publishedOmrTests by vm.publishedOmrTests.collectAsStateWithLifecycle()
 
     val pendingLecture by vm.pendingLectureForSelector.collectAsStateWithLifecycle()
     val activeLecture by vm.activeLecture.collectAsStateWithLifecycle()
@@ -184,6 +186,7 @@ private fun SuperEduApp(
     val showDoubtSheet by vm.showDoubtSheet.collectAsStateWithLifecycle()
     val showSavedVault by vm.showSavedVault.collectAsStateWithLifecycle()
     val showAdminPanel by vm.showAdminPanel.collectAsStateWithLifecycle()
+    val showPinkOmrPage by vm.showPinkOmrPage.collectAsStateWithLifecycle()
     val showNotifications by vm.showNotificationsSheet.collectAsStateWithLifecycle()
     val showMainsDialog by vm.showMainsDialog.collectAsStateWithLifecycle()
     val omrOverride by vm.activeOmrOverride.collectAsStateWithLifecycle()
@@ -213,6 +216,7 @@ private fun SuperEduApp(
                     users = allUsers,
                     batches = batches,
                     lectures = lectures,
+                    omrTests = omrTests,
                     currentAffairs = currentAffairs,
                     questions = questions,
                     pdfCount = pdfLibrary.size,
@@ -222,6 +226,8 @@ private fun SuperEduApp(
                     onDeleteBatch = vm::adminDeleteBatch,
                     onSaveLecture = { l -> vm.adminSaveLecture(l) },
                     onDeleteLecture = vm::adminDeleteLecture,
+                    onSaveOmrTest = vm::adminSaveOmrTest,
+                    onDeleteOmrTest = vm::adminDeleteOmrTest,
                     onSaveAffair = vm::adminSaveCurrentAffair,
                     onDeleteAffair = vm::adminDeleteCurrentAffair,
                     onSaveQuestion = vm::adminSaveQuestion,
@@ -231,6 +237,14 @@ private fun SuperEduApp(
                     onGetExportJson = vm::getExportJson,
                     onImportJson = vm::importBackupJson,
                     onResetData = vm::resetAuthenticData
+                )
+            }
+            showPinkOmrPage -> {
+                PinkOmrPage(
+                    onlineTests = publishedOmrTests,
+                    onBack = { vm.setShowPinkOmrPage(false) },
+                    onRewardXp = vm::rewardXp,
+                    onTriggerConfetti = vm::triggerConfetti
                 )
             }
             activeLecture != null -> {
@@ -333,7 +347,8 @@ private fun SuperEduApp(
                                             onToggleBookmark = vm::toggleQuestionBookmark,
                                             onMarkMistake = vm::markQuestionMistake,
                                             onRewardXp = vm::rewardXp,
-                                            onTriggerConfetti = vm::triggerConfetti
+                                            onTriggerConfetti = vm::triggerConfetti,
+                                            onOpenPinkOmr = { vm.setShowPinkOmrPage(true) }
                                         )
                                     }
                                 }

@@ -233,3 +233,78 @@ test("Verified admin email can list users; unverified spoof is rejected", async 
   await assertSucceeds(adminDb.collection("users").get());
   await assertFails(spoofDb.collection("users").get());
 });
+
+test("CMS lectures & Online OMR tests: admin-only writes, student filtered published reads", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "mohitkansana82@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const studentDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  const lecturePayload = {
+    ownerUid: ADMIN_UID,
+    batchId: 1,
+    chapterName: "Rajasthan Polity",
+    title: "Governor & CM Powers",
+    teacherName: "SuperEdu Faculty",
+    videoUrl: "https://youtu.be/dQw4w9WgXcQ",
+    youtubeId: "dQw4w9WgXcQ",
+    pdfTitle: "Polity_Notes.pdf",
+    pdfUrl: "https://drive.google.com/file/d/abc123XYZ/view",
+    defaultSpeed: 1.0,
+    durationSec: 2400,
+    live: false,
+    published: true,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  const omrPayload = {
+    ownerUid: ADMIN_UID,
+    title: "RAS Prelims Full Mock 01",
+    examTag: "RPSC RAS",
+    questionCount: 10,
+    marksPerCorrect: 2.0,
+    negativeMarks: 0.66,
+    answerKey: "ABCDABCDAB",
+    published: true,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("cms_lectures").where("published", "==", true).get());
+  await assertFails(unauthDb.collection("cms_omr_tests").where("published", "==", true).get());
+
+  // Student cannot write
+  await assertFails(studentDb.collection("cms_lectures").doc("lec_1").set({ ...lecturePayload, ownerUid: ALICE_UID }));
+  await assertFails(studentDb.collection("cms_omr_tests").doc("omr_1").set({ ...omrPayload, ownerUid: ALICE_UID }));
+
+  // Verified admin creates & updates
+  await assertSucceeds(adminDb.collection("cms_lectures").doc("lec_1").set(lecturePayload));
+  await assertSucceeds(adminDb.collection("cms_lectures").doc("lec_1").update({
+    title: "Governor & CM Powers (Updated)",
+    updatedAt: new Date(Date.now() - 500),
+  }));
+  await assertSucceeds(adminDb.collection("cms_omr_tests").doc("omr_1").set(omrPayload));
+
+  // Draft item hidden from students
+  await assertSucceeds(adminDb.collection("cms_omr_tests").doc("omr_draft").set({
+    ...omrPayload,
+    published: false,
+  }));
+
+  // Student filtered published query succeeds; unfiltered query fails
+  await assertSucceeds(studentDb.collection("cms_lectures").where("published", "==", true).get());
+  await assertSucceeds(studentDb.collection("cms_omr_tests").where("published", "==", true).get());
+  await assertFails(studentDb.collection("cms_omr_tests").get());
+  await assertFails(studentDb.collection("cms_omr_tests").doc("omr_draft").get());
+
+  // Student cannot delete; admin can delete
+  await assertFails(studentDb.collection("cms_lectures").doc("lec_1").delete());
+  await assertSucceeds(adminDb.collection("cms_lectures").doc("lec_1").delete());
+  await assertSucceeds(adminDb.collection("cms_omr_tests").doc("omr_1").delete());
+});
+

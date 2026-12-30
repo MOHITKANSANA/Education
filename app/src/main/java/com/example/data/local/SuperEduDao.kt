@@ -248,4 +248,26 @@ interface SuperEduDao {
 
     @Query("DELETE FROM pdf_library")
     suspend fun clearPdfLibrary()
+
+    // Online OMR Tests (Admin Answer Key + Student Sync)
+    @Query("SELECT * FROM omr_tests ORDER BY createdAt DESC")
+    fun observeOmrTests(): Flow<List<OmrTestEntity>>
+
+    @Query("SELECT * FROM omr_tests WHERE isPublished = 1 ORDER BY createdAt DESC")
+    fun observePublishedOmrTests(): Flow<List<OmrTestEntity>>
+
+    @Query("SELECT * FROM omr_tests WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getOmrTestByCloudId(cloudId: String): OmrTestEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOmrTest(test: OmrTestEntity): Long
+
+    @Update
+    suspend fun updateOmrTest(test: OmrTestEntity)
+
+    @Delete
+    suspend fun deleteOmrTest(test: OmrTestEntity)
+
+    @Query("SELECT * FROM admin_lectures WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getLectureByCloudId(cloudId: String): LectureEntity?
 }

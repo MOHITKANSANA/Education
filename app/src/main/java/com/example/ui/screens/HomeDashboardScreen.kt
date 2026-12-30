@@ -548,7 +548,7 @@ private fun LiveNowHeroCard(lecture: LectureEntity?, onJoin: () -> Unit) {
                     }
                     Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.45f)) {
                         Text(
-                            "${lecture?.liveViewers ?: 4286} watching",
+                            if ((lecture?.liveViewers ?: 0) > 0) "${lecture?.liveViewers} watching" else (if (lecture?.isLive == true) "Classroom Live" else "Recorded Class"),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

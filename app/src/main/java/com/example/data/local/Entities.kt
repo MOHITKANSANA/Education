@@ -40,7 +40,22 @@ data class LectureEntity(
     val durationSec: Int = 2700,
     val isLive: Boolean = false,
     val liveViewers: Int = 0,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val cloudId: String = ""
+)
+
+@Entity(tableName = "omr_tests")
+data class OmrTestEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val title: String,
+    val examTag: String = "RPSC RAS",
+    val questionCount: Int = 10,
+    val marksPerCorrect: Float = 2.0f,
+    val negativeMarks: Float = 0.66f,
+    val answerKey: String = "", // e.g. "ABCDAB..." (A/B/C/D per question)
+    val isPublished: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "video_progress")

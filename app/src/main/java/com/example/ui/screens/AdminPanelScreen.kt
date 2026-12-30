@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.*
 import com.example.ui.components.GlassCard
 import com.example.ui.theme.*
+import com.example.util.GoogleDriveUtils
 import com.example.util.YouTubeUtils
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -44,6 +45,7 @@ fun AdminPanelScreen(
     users: List<UserProfileEntity>,
     batches: List<BatchEntity>,
     lectures: List<LectureEntity>,
+    omrTests: List<OmrTestEntity>,
     currentAffairs: List<CurrentAffairEntity>,
     questions: List<QuestionEntity>,
     pdfCount: Int,
@@ -53,6 +55,8 @@ fun AdminPanelScreen(
     onDeleteBatch: (BatchEntity) -> Unit,
     onSaveLecture: (LectureEntity) -> Unit,
     onDeleteLecture: (LectureEntity) -> Unit,
+    onSaveOmrTest: (OmrTestEntity) -> Unit,
+    onDeleteOmrTest: (OmrTestEntity) -> Unit,
     onSaveAffair: (CurrentAffairEntity) -> Unit,
     onDeleteAffair: (CurrentAffairEntity) -> Unit,
     onSaveQuestion: (QuestionEntity) -> Unit,
@@ -88,7 +92,7 @@ fun AdminPanelScreen(
                 }
                 Column {
                     Text("Admin CMS Panel", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (unlocked) "Full CRUD Unlocked • Local Room DB" else "Protected • Admin PIN: 1234", style = MaterialTheme.typography.labelSmall, color = if (unlocked) EmeraldNeon else SaffronGold)
+                    Text(if (unlocked) "Full CRUD Unlocked • Room + Cloud Sync" else "Protected • Admin PIN: 1234", style = MaterialTheme.typography.labelSmall, color = if (unlocked) EmeraldNeon else SaffronGold)
                 }
             }
             if (unlocked) {
@@ -165,10 +169,10 @@ fun AdminPanelScreen(
             }
         } else {
             ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 12.dp) {
-                listOf("Overview", "Students (${users.size})", "Batches", "YT Lectures", "CA & MCQs", "DB Backup").forEachIndexed { idx, label ->
+                listOf("Overview", "Students (${users.size})", "Batches", "YT + Drive PDF", "Online OMR", "CA & MCQs", "DB Backup").forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
-                        if (idx == 5) onRefreshBackup()
+                        if (idx == 6) onRefreshBackup()
                     }, text = { Text(label, fontWeight = FontWeight.SemiBold) })
                 }
             }
@@ -178,7 +182,8 @@ fun AdminPanelScreen(
                 1 -> AdminStudentsTab(users, onDeleteUser)
                 2 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
                 3 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
-                4 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
+                4 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
+                5 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
                 else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
             }
         }
@@ -317,20 +322,23 @@ private fun AdminLecturesTab(
     onDelete: (LectureEntity) -> Unit
 ) {
     var editingId by remember { mutableLongStateOf(0L) }
+    var editingCloudId by remember { mutableStateOf("") }
     var selectedBatchId by remember { mutableLongStateOf(batches.firstOrNull()?.id ?: 1L) }
     var chapter by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var youtubeUrl by remember { mutableStateOf("") }
-    var pdfLink by remember { mutableStateOf("") }
+    var pdfTitle by remember { mutableStateOf("") }
+    var drivePdfUrl by remember { mutableStateOf("") }
     var speedText by remember { mutableStateOf("1.0") }
     var durationMin by remember { mutableStateOf("45") }
     var isLive by remember { mutableStateOf(false) }
     var showBatchMenu by remember { mutableStateOf(false) }
 
     val extractedId = remember(youtubeUrl) { YouTubeUtils.extractVideoId(youtubeUrl) }
+    val extractedDriveId = remember(drivePdfUrl) { GoogleDriveUtils.extractDriveFileId(drivePdfUrl) }
 
     fun resetForm() {
-        editingId = 0L; chapter = ""; title = ""; youtubeUrl = ""; pdfLink = ""; speedText = "1.0"; durationMin = "45"; isLive = false
+        editingId = 0L; editingCloudId = ""; chapter = ""; title = ""; youtubeUrl = ""; pdfTitle = ""; drivePdfUrl = ""; speedText = "1.0"; durationMin = "45"; isLive = false
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -338,7 +346,7 @@ private fun AdminLecturesTab(
             GlassCard(cornerRadius = 18.dp, borderColor = if (editingId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (editingId > 0L) "Edit Lecture #$editingId" else "Add YouTube Video Lecture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(if (editingId > 0L) "Edit Lecture #$editingId" else "Upload YT Lecture + Drive PDF (Cloud Sync)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         if (editingId > 0L) TextButton(onClick = ::resetForm) { Text("Cancel") }
                     }
                     Box {
@@ -360,14 +368,39 @@ private fun AdminLecturesTab(
                         supportingText = {
                             if (youtubeUrl.isNotBlank()) {
                                 Text(
-                                    if (extractedId != null) "Valid YouTube ID: $extractedId" else "Saved as custom stream URL",
+                                    if (extractedId != null) "✓ Valid YouTube ID: $extractedId" else "Saved as custom stream URL",
                                     color = if (extractedId != null) EmeraldNeon else SaffronGold
                                 )
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("admin_yt_url_input")
                     )
-                    OutlinedTextField(value = pdfLink, onValueChange = { pdfLink = it }, label = { Text("Annotated PDF Link / Title") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = pdfTitle,
+                        onValueChange = { pdfTitle = it },
+                        label = { Text("PDF Display Title") },
+                        placeholder = { Text("e.g., Rajasthan Geography Notes.pdf") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = drivePdfUrl,
+                        onValueChange = { drivePdfUrl = it },
+                        label = { Text("Google Drive PDF Link (No Watermark)") },
+                        placeholder = { Text("https://drive.google.com/file/d/.../view") },
+                        supportingText = {
+                            if (drivePdfUrl.isNotBlank()) {
+                                Text(
+                                    when {
+                                        extractedDriveId != null -> "✓ Clean Drive Embed Ready (ID: $extractedDriveId)"
+                                        GoogleDriveUtils.hasRemotePdf(drivePdfUrl) -> "✓ Direct PDF Embed Ready"
+                                        else -> "Paste a valid https:// Google Drive share link"
+                                    },
+                                    color = if (extractedDriveId != null || GoogleDriveUtils.hasRemotePdf(drivePdfUrl)) EmeraldNeon else RoseAlert
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("admin_drive_pdf_input")
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = speedText, onValueChange = { speedText = it }, label = { Text("Default Speed") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = durationMin, onValueChange = { durationMin = it }, label = { Text("Duration (min)") }, modifier = Modifier.weight(1f))
@@ -382,14 +415,15 @@ private fun AdminLecturesTab(
                                 onSave(
                                     LectureEntity(
                                         id = editingId,
+                                        cloudId = editingCloudId,
                                         batchId = selectedBatchId,
                                         chapterName = chapter.ifBlank { "Special Session" },
                                         title = title,
                                         teacherName = batches.find { it.id == selectedBatchId }?.teacherName ?: "Faculty",
-                                        videoUrl = youtubeUrl,
+                                        videoUrl = youtubeUrl.trim(),
                                         youtubeId = extractedId.orEmpty(),
-                                        pdfTitle = pdfLink.ifBlank { "Lecture_Notes.pdf" },
-                                        pdfUrl = pdfLink.ifBlank { "local://notes.pdf" },
+                                        pdfTitle = pdfTitle.ifBlank { "Class_Notes.pdf" },
+                                        pdfUrl = drivePdfUrl.trim(),
                                         defaultSpeed = speedText.toFloatOrNull()?.coerceIn(0.5f, 4.0f) ?: 1.0f,
                                         durationSec = (durationMin.toIntOrNull() ?: 45) * 60,
                                         isLive = isLive
@@ -401,7 +435,7 @@ private fun AdminLecturesTab(
                         modifier = Modifier.fillMaxWidth().testTag("admin_save_lecture_btn"),
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text(if (editingId > 0L) "Update Lecture" else "Save Lecture (Live Immediately)", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (editingId > 0L) "Update Lecture (Cloud Sync)" else "Publish Lecture + Drive PDF", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -410,12 +444,152 @@ private fun AdminLecturesTab(
                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(l.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${l.chapterName} • ${if (l.youtubeId.isNotBlank()) "YT: ${l.youtubeId}" else "Add YT Link"}", style = MaterialTheme.typography.labelSmall, color = if (l.youtubeId.isNotBlank()) ElectricCyan else SaffronGold)
+                        Text(
+                            "${l.chapterName} • ${if (l.youtubeId.isNotBlank()) "YT: ${l.youtubeId}" else "No YT"} • ${if (GoogleDriveUtils.hasRemotePdf(l.pdfUrl)) "Drive PDF ✓" else "No PDF"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (GoogleDriveUtils.hasRemotePdf(l.pdfUrl)) EmeraldNeon else ElectricCyan
+                        )
                     }
                     IconButton(onClick = {
-                        editingId = l.id; selectedBatchId = l.batchId; chapter = l.chapterName; title = l.title; youtubeUrl = l.videoUrl; pdfLink = l.pdfTitle; speedText = l.defaultSpeed.toString(); durationMin = (l.durationSec / 60).toString(); isLive = l.isLive
+                        editingId = l.id; editingCloudId = l.cloudId; selectedBatchId = l.batchId; chapter = l.chapterName; title = l.title; youtubeUrl = l.videoUrl; pdfTitle = l.pdfTitle; drivePdfUrl = l.pdfUrl; speedText = l.defaultSpeed.toString(); durationMin = (l.durationSec / 60).toString(); isLive = l.isLive
                     }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Lecture", tint = SaffronGold) }
                     IconButton(onClick = { onDelete(l) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Lecture", tint = RoseAlert) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminOnlineOmrTab(
+    omrTests: List<OmrTestEntity>,
+    onSave: (OmrTestEntity) -> Unit,
+    onDelete: (OmrTestEntity) -> Unit
+) {
+    var editingId by remember { mutableLongStateOf(0L) }
+    var editingCloudId by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var examTag by remember { mutableStateOf("RPSC RAS") }
+    var countText by remember { mutableStateOf("10") }
+    var marksPos by remember { mutableStateOf("2.0") }
+    var marksNeg by remember { mutableStateOf("0.66") }
+    var answerKeyText by remember { mutableStateOf("") }
+    var published by remember { mutableStateOf(true) }
+
+    val qCount = (countText.toIntOrNull() ?: 10).coerceIn(1, 150)
+
+    fun resetForm() {
+        editingId = 0L; editingCloudId = ""; title = ""; examTag = "RPSC RAS"; countText = "10"; marksPos = "2.0"; marksNeg = "0.66"; answerKeyText = ""; published = true
+    }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            GlassCard(cornerRadius = 18.dp, borderColor = Color(0xFFEC4899), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (editingId > 0L) "Edit Online OMR #$editingId" else "Create & Publish Online OMR Test",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFEC4899)
+                        )
+                        if (editingId > 0L) TextButton(onClick = ::resetForm) { Text("Cancel") }
+                    }
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("OMR Test Title") }, placeholder = { Text("e.g., RAS Prelims Mock #1") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = examTag, onValueChange = { examTag = it }, label = { Text("Exam Tag (RAS / Sainik / RMS / RIMC / JNV)") }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = countText, onValueChange = { countText = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Questions") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = marksPos, onValueChange = { marksPos = it }, label = { Text("+ Marks") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = marksNeg, onValueChange = { marksNeg = it }, label = { Text("- Neg") }, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(
+                        value = answerKeyText,
+                        onValueChange = { answerKeyText = it.uppercase().filter { ch -> ch in "ABCD-" }.take(qCount) },
+                        label = { Text("Answer Key String (A/B/C/D per Q)") },
+                        placeholder = { Text("e.g., ABCDACBDAB") },
+                        supportingText = { Text("Entered ${answerKeyText.length}/$qCount answers • Syncs live to Pink OMR Online Tab") },
+                        modifier = Modifier.fillMaxWidth().testTag("admin_omr_key_input")
+                    )
+                    // Quick Tap Bubble Key Builder (first 15 shown or up to qCount)
+                    val previewCount = qCount.coerceAtMost(30)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Quick Bubble Key Builder (Q1–Q$previewCount):", style = MaterialTheme.typography.labelSmall, color = Color(0xFFF472B6))
+                        (0 until previewCount).forEach { qIdx ->
+                            val currentChar = answerKeyText.getOrNull(qIdx) ?: '-'
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Q${qIdx + 1}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf('A', 'B', 'C', 'D').forEach { opt ->
+                                        val selected = currentChar == opt
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (selected) Color(0xFFEC4899) else Color.Transparent,
+                                            border = BorderStroke(1.dp, Color(0xFFEC4899)),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(28.dp)
+                                                .clickable {
+                                                    val padded = answerKeyText.padEnd(qCount, '-').toCharArray()
+                                                    padded[qIdx] = opt
+                                                    answerKeyText = String(padded).trimEnd('-')
+                                                }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(opt.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) Color.White else Color(0xFFEC4899))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Publish Live to All Students?")
+                        Switch(checked = published, onCheckedChange = { published = it })
+                    }
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank() && answerKeyText.isNotBlank()) {
+                                onSave(
+                                    OmrTestEntity(
+                                        id = editingId,
+                                        cloudId = editingCloudId,
+                                        title = title.trim(),
+                                        examTag = examTag.ifBlank { "RPSC RAS" },
+                                        questionCount = qCount,
+                                        marksPerCorrect = marksPos.toFloatOrNull() ?: 2f,
+                                        negativeMarks = marksNeg.toFloatOrNull() ?: 0.66f,
+                                        answerKey = answerKeyText.padEnd(qCount, '-'),
+                                        isPublished = published
+                                    )
+                                )
+                                resetForm()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEC4899)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_omr_btn")
+                    ) {
+                        Text(if (editingId > 0L) "Update Online OMR" else "Publish Online OMR Key", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        items(omrTests, key = { it.id }) { t ->
+            GlassCard(cornerRadius = 14.dp, borderColor = if (t.isPublished) EmeraldNeon.copy(alpha = 0.55f) else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(t.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("${t.examTag} • ${t.questionCount} Qs • ${if (t.isPublished) "LIVE" else "DRAFT"}", style = MaterialTheme.typography.labelSmall, color = if (t.isPublished) EmeraldNeon else SaffronGold)
+                    }
+                    IconButton(onClick = {
+                        editingId = t.id; editingCloudId = t.cloudId; title = t.title; examTag = t.examTag; countText = t.questionCount.toString(); marksPos = t.marksPerCorrect.toString(); marksNeg = t.negativeMarks.toString(); answerKeyText = t.answerKey; published = t.isPublished
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit OMR Test", tint = SaffronGold) }
+                    IconButton(onClick = { onDelete(t) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete OMR Test", tint = RoseAlert) }
                 }
             }
         }

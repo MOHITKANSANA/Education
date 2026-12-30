@@ -38,30 +38,50 @@ jobs:
             echo "Found sdkmanager: $SDKMANAGER"
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
             "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
-            "$SDKMANAGER" --install "platforms;android-37.0" || "$SDKMANAGER" --install "platforms;android-37" || true
-          else
-            echo "sdkmanager not found; relying on pre-installed SDK at $SDK_ROOT"
+            # Dynamically find and install API 37 platform & build-tools if available
+            API37_PKG=$("$SDKMANAGER" --list 2>/dev/null | awk '/platforms;android-37/{print $1; exit}')
+            if [ -n "$API37_PKG" ]; then
+              echo "Installing $API37_PKG"
+              "$SDKMANAGER" --install "$API37_PKG" || true
+            fi
+            BT37_PKG=$("$SDKMANAGER" --list 2>/dev/null | awk '/build-tools;37/{print $1; exit}')
+            if [ -n "$BT37_PKG" ]; then
+              echo "Installing $BT37_PKG"
+              "$SDKMANAGER" --install "$BT37_PKG" || true
+            fi
           fi
+          echo "Installed platforms:"
+          ls -la "$SDK_ROOT/platforms" || true
+          echo "Installed build-tools:"
+          ls -la "$SDK_ROOT/build-tools" || true
 
       - name: Prepare debug keystore
         shell: bash
         run: |
           if [ ! -f "debug.keystore" ]; then
             if [ -f "debug.keystore.base64" ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          ls -lh debug.keystore
 
       - name: Build Debug APK
         shell: bash
         run: |
           chmod +x gradlew || true
-          if [ -f "gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          BUILD_CMD="./gradlew :app:assembleDebug --no-daemon --stacktrace"
+          if [ ! -f "gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            BUILD_CMD="gradle :app:assembleDebug --no-daemon --stacktrace"
+          fi
+          if ! $BUILD_CMD 2>&1 | tee gradle-build.log; then
+            echo "### Gradle Build Failure Tail" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 120 gradle-build.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
           ls -lh app/build/outputs/apk/debug/
 

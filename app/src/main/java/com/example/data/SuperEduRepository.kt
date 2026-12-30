@@ -22,6 +22,8 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     val mainsAnswers: Flow<List<MainsAnswerEntity>> = dao.observeMainsAnswers()
     val customTrack: Flow<List<CustomTrackItemEntity>> = dao.observeCustomTrack()
     val pdfLibrary: Flow<List<PdfResourceEntity>> = dao.observePdfLibrary()
+    val omrTests: Flow<List<OmrTestEntity>> = dao.observeOmrTests()
+    val publishedOmrTests: Flow<List<OmrTestEntity>> = dao.observePublishedOmrTests()
 
     suspend fun ensureSeeded() {
         if (dao.getAllBatchesOnce().isEmpty()) {
@@ -118,7 +120,50 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         return ytId != null || lecture.videoUrl.isNotBlank()
     }
 
+    suspend fun saveLectureWithId(lecture: LectureEntity): LectureEntity {
+        val ytId = YouTubeUtils.extractVideoId(lecture.videoUrl) ?: YouTubeUtils.extractVideoId(lecture.youtubeId)
+        val normalized = lecture.copy(youtubeId = ytId ?: lecture.youtubeId)
+        return if (normalized.id == 0L) {
+            val newId = dao.insertLecture(normalized)
+            normalized.copy(id = newId)
+        } else {
+            dao.updateLecture(normalized)
+            normalized
+        }
+    }
+
+    suspend fun upsertLectureFromCloud(cloudId: String, incoming: LectureEntity) {
+        val existing = dao.getLectureByCloudId(cloudId)
+        if (existing != null) {
+            dao.updateLecture(incoming.copy(id = existing.id, cloudId = cloudId, isCompleted = existing.isCompleted))
+        } else {
+            dao.insertLecture(incoming.copy(id = 0L, cloudId = cloudId))
+        }
+    }
+
     suspend fun deleteLecture(lecture: LectureEntity) = dao.deleteLecture(lecture)
+
+    // Online OMR Tests CRUD
+    suspend fun saveOmrTest(test: OmrTestEntity): OmrTestEntity {
+        return if (test.id == 0L) {
+            val id = dao.insertOmrTest(test)
+            test.copy(id = id)
+        } else {
+            dao.updateOmrTest(test)
+            test
+        }
+    }
+
+    suspend fun upsertOmrFromCloud(cloudId: String, incoming: OmrTestEntity) {
+        val existing = dao.getOmrTestByCloudId(cloudId)
+        if (existing != null) {
+            dao.updateOmrTest(incoming.copy(id = existing.id, cloudId = cloudId))
+        } else {
+            dao.insertOmrTest(incoming.copy(id = 0L, cloudId = cloudId))
+        }
+    }
+
+    suspend fun deleteOmrTest(test: OmrTestEntity) = dao.deleteOmrTest(test)
 
     suspend fun toggleLectureCompleted(lectureId: Long, completed: Boolean, durationSec: Int) {
         dao.setLectureCompleted(lectureId, completed)

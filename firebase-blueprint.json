@@ -77,6 +77,47 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
       },
       "required": ["userId", "itemType", "itemKey", "saved", "title", "subtitle", "createdAt", "updatedAt"]
+    },
+    "CmsLecture": {
+      "title": "CmsLecture",
+      "description": "Shared classroom lecture with YouTube video and clean Google Drive PDF link published by verified admin.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "batchId": { "type": "integer", "description": "Target batch ID (>= 0)." },
+        "chapterName": { "type": "string", "description": "Chapter/subject grouping (1-150 chars)." },
+        "title": { "type": "string", "description": "Lecture title (1-250 chars)." },
+        "teacherName": { "type": "string", "description": "Instructor name (1-120 chars)." },
+        "videoUrl": { "type": "string", "description": "Source YouTube URL (<= 1000 chars)." },
+        "youtubeId": { "type": "string", "description": "Extracted YouTube video ID (<= 64 chars)." },
+        "pdfTitle": { "type": "string", "description": "Display title for attached PDF (<= 200 chars)." },
+        "pdfUrl": { "type": "string", "description": "Google Drive or direct PDF link (<= 1200 chars)." },
+        "defaultSpeed": { "type": "number", "description": "Default playback speed (0.5-4.0)." },
+        "durationSec": { "type": "integer", "description": "Lecture duration in seconds (0-86400)." },
+        "live": { "type": "boolean", "description": "Whether lecture is currently marked live." },
+        "published": { "type": "boolean", "description": "Whether visible to signed-in students." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["ownerUid", "batchId", "chapterName", "title", "teacherName", "videoUrl", "youtubeId", "pdfTitle", "pdfUrl", "defaultSpeed", "durationSec", "live", "published", "createdAt", "updatedAt"]
+    },
+    "CmsOmrTest": {
+      "title": "CmsOmrTest",
+      "description": "Shared Online OMR test with Answer Key published by verified admin for Pink OMR Studio.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "title": { "type": "string", "description": "OMR test title (1-200 chars)." },
+        "examTag": { "type": "string", "description": "Target exam tag (1-80 chars)." },
+        "questionCount": { "type": "integer", "description": "Total bubbles/questions (1-300)." },
+        "marksPerCorrect": { "type": "number", "description": "Marks awarded per right answer (0.25-20.0)." },
+        "negativeMarks": { "type": "number", "description": "Marks deducted per wrong answer (0.0-10.0)." },
+        "answerKey": { "type": "string", "description": "Encoded A/B/C/D/- answer key string (<= 300 chars)." },
+        "published": { "type": "boolean", "description": "Whether visible to signed-in students." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["ownerUid", "title", "examTag", "questionCount", "marksPerCorrect", "negativeMarks", "answerKey", "published", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -99,6 +140,14 @@
     "/users/{userId}/bookmarks/{bookmarkKey}": {
       "schema": { "$ref": "#/entities/SavedBookmark" },
       "description": "Saved Vault bookmarks and mistake bank entries owned strictly by userId."
+    },
+    "/cms_lectures/{lectureId}": {
+      "schema": { "$ref": "#/entities/CmsLecture" },
+      "description": "Shared classroom lectures with Google Drive PDF links; published readable by signed-in students, writes admin-only."
+    },
+    "/cms_omr_tests/{testId}": {
+      "schema": { "$ref": "#/entities/CmsOmrTest" },
+      "description": "Shared Online OMR tests with Answer Keys; published readable by signed-in students, writes admin-only."
     }
   }
 }

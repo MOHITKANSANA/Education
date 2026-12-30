@@ -101,12 +101,87 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidCmsLecture(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.batchId is int && data.batchId >= 0 && data.batchId <= 100000 &&
+             data.chapterName is string && data.chapterName.size() >= 1 && data.chapterName.size() <= 150 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+             data.videoUrl is string && data.videoUrl.size() <= 1000 &&
+             data.youtubeId is string && data.youtubeId.size() <= 64 &&
+             data.pdfTitle is string && data.pdfTitle.size() <= 200 &&
+             data.pdfUrl is string && data.pdfUrl.size() <= 1200 &&
+             data.defaultSpeed is number && data.defaultSpeed >= 0.5 && data.defaultSpeed <= 4.0 &&
+             data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
+             data.live is bool &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsOmrTest(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.examTag is string && data.examTag.size() >= 1 && data.examTag.size() <= 80 &&
+             data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 300 &&
+             data.marksPerCorrect is number && data.marksPerCorrect >= 0.25 && data.marksPerCorrect <= 20.0 &&
+             data.negativeMarks is number && data.negativeMarks >= 0.0 && data.negativeMarks <= 10.0 &&
+             data.answerKey is string && data.answerKey.size() <= 300 &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
 
     // Trusted admins registry (managed server-side / Firebase Console only)
     match /admins/{adminUid} {
       allow get: if isSignedIn() && request.auth.uid == adminUid;
       allow list, create, update, delete: if false;
+    }
+
+    // Shared CMS Lectures (published lectures readable by signed-in students; writes admin-only)
+    match /cms_lectures/{lectureId} {
+      allow get: if isValidId(lectureId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(lectureId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'batchId', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'batchId', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsLecture(incoming());
+
+      allow update: if isValidId(lectureId) &&
+                       isAdmin() &&
+                       isValidCmsLecture(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['batchId', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(lectureId) && isAdmin();
+    }
+
+    // Shared Online OMR Tests (published tests readable by signed-in students; writes admin-only)
+    match /cms_omr_tests/{testId} {
+      allow get: if isValidId(testId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(testId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'title', 'examTag', 'questionCount', 'marksPerCorrect', 'negativeMarks', 'answerKey', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'title', 'examTag', 'questionCount', 'marksPerCorrect', 'negativeMarks', 'answerKey', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsOmrTest(incoming());
+
+      allow update: if isValidId(testId) &&
+                       isAdmin() &&
+                       isValidCmsOmrTest(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'examTag', 'questionCount', 'marksPerCorrect', 'negativeMarks', 'answerKey', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(testId) && isAdmin();
     }
 
     // User profile & gamification stats (PII strictly owner-only; list denied except admin)
