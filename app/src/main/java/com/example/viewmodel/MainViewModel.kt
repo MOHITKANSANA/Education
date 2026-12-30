@@ -5,18 +5,25 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.SuperEduRepository
+import com.example.data.ai.MainsPaperQuestion
+import com.example.data.ai.RajasthanVisualInsight
 import com.example.data.ai.SuperEduAiRepository
 import com.example.data.cloud.CloudChatMessage
+import com.example.data.cloud.CloudMainsScorecard
 import com.example.data.cloud.CloudUserProfile
 import com.example.data.cloud.FirestoreSyncRepository
 import com.example.data.local.*
+import com.example.ui.components.defaultRajasthanInsight
 import com.example.ui.theme.AppThemeMode
+import com.example.util.RedPenAnnotator
 import com.example.util.YouTubeUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppScreen {
     EXAM_CHOICE,
@@ -60,6 +67,13 @@ sealed interface AiQuizUiState {
     data object Loading : AiQuizUiState
     data class Success(val questions: List<QuestionEntity>) : AiQuizUiState
     data class Error(val message: String) : AiQuizUiState
+}
+
+sealed interface MainsEvalUiState {
+    data object Idle : MainsEvalUiState
+    data object Loading : MainsEvalUiState
+    data class Success(val scorecard: MainsScorecardEntity) : MainsEvalUiState
+    data class Error(val message: String) : MainsEvalUiState
 }
 
 sealed interface CloudUiState<out T> {
@@ -190,11 +204,22 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
+    val rajasthanSlides: StateFlow<List<RajasthanSlideEntity>> = repository.rajasthanSlides.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val mainsScorecards: StateFlow<List<MainsScorecardEntity>> = repository.mainsScorecards.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
     private val _cloudUsers = MutableStateFlow<List<CloudUserProfile>>(emptyList())
     val cloudUsers: StateFlow<List<CloudUserProfile>> = _cloudUsers.asStateFlow()
 
     private val _cloudChatMessages = MutableStateFlow<List<CloudChatMessage>>(emptyList())
     val cloudChatMessages: StateFlow<List<CloudChatMessage>> = _cloudChatMessages.asStateFlow()
+
+    private val _cloudScorecards = MutableStateFlow<List<CloudMainsScorecard>>(emptyList())
+    val cloudScorecards: StateFlow<List<CloudMainsScorecard>> = _cloudScorecards.asStateFlow()
 
     private var activeWaitingMatchId: String = ""
 
@@ -260,6 +285,9 @@ class MainViewModel(
     private val _showPinkOmrPage = MutableStateFlow(false)
     val showPinkOmrPage: StateFlow<Boolean> = _showPinkOmrPage.asStateFlow()
 
+    private val _showMainsEvalScreen = MutableStateFlow(false)
+    val showMainsEvalScreen: StateFlow<Boolean> = _showMainsEvalScreen.asStateFlow()
+
     // Tests override (for launching AI generated questions directly)
     private val _activeOmrOverride = MutableStateFlow<List<QuestionEntity>?>(null)
     val activeOmrOverride: StateFlow<List<QuestionEntity>?> = _activeOmrOverride.asStateFlow()
@@ -281,6 +309,24 @@ class MainViewModel(
 
     private val _aiQuizState = MutableStateFlow<AiQuizUiState>(AiQuizUiState.Idle)
     val aiQuizState: StateFlow<AiQuizUiState> = _aiQuizState.asStateFlow()
+
+    private val _mainsEvalState = MutableStateFlow<MainsEvalUiState>(MainsEvalUiState.Idle)
+    val mainsEvalState: StateFlow<MainsEvalUiState> = _mainsEvalState.asStateFlow()
+
+    private val _generatedPaper = MutableStateFlow<MainsPaperQuestion?>(null)
+    val generatedPaper: StateFlow<MainsPaperQuestion?> = _generatedPaper.asStateFlow()
+
+    private val _isGeneratingPaper = MutableStateFlow(false)
+    val isGeneratingPaper: StateFlow<Boolean> = _isGeneratingPaper.asStateFlow()
+
+    private val _rajVisualInsight = MutableStateFlow(defaultRajasthanInsight("Physical Divisions"))
+    val rajVisualInsight: StateFlow<RajasthanVisualInsight> = _rajVisualInsight.asStateFlow()
+
+    private val _rajVisualLoading = MutableStateFlow(false)
+    val rajVisualLoading: StateFlow<Boolean> = _rajVisualLoading.asStateFlow()
+
+    private val _rajVisualError = MutableStateFlow<String?>(null)
+    val rajVisualError: StateFlow<String?> = _rajVisualError.asStateFlow()
 
     // Backup preview
     private val _backupJsonPreview = MutableStateFlow("")
@@ -510,7 +556,75 @@ class MainViewModel(
                 }
         }
 
-        // Admin-only real-time streams: Google students directory & chat moderation
+        // Real-time sync of Admin-published Rajasthan 50-Fact Slider cards
+        viewModelScope.launch {
+            cloudRepo.observePublishedRajSlides()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS Rajasthan slides stream error", firestoreError ?: error)
+                }
+                .collect { cloudSlides ->
+                    cloudSlides.forEach { cs ->
+                        if (cs.id.isNotBlank()) {
+                            repository.upsertRajasthanSlideFromCloud(
+                                cloudId = cs.id,
+                                incoming = RajasthanSlideEntity(
+                                    cloudId = cs.id,
+                                    title = cs.title,
+                                    factText = cs.factText,
+                                    category = cs.category.ifBlank { "Geography" },
+                                    statBadge = cs.statBadge,
+                                    imageSlot = cs.imageSlot.toInt().coerceIn(0, 3),
+                                    imageUrl = cs.imageUrl,
+                                    orderIndex = cs.orderIndex.toInt()
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Real-time sync of the student's own Red-Pen checked Mains Scorecards
+        viewModelScope.launch {
+            cloudRepo.observeMyScorecards(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "My scorecards stream error", firestoreError ?: error)
+                }
+                .collect { cards ->
+                    cards.forEach { sc ->
+                        if (sc.id.isNotBlank()) {
+                            repository.upsertScorecardFromCloud(
+                                cloudId = sc.id,
+                                incoming = MainsScorecardEntity(
+                                    cloudId = sc.id,
+                                    studentName = sc.studentName,
+                                    studentEmail = sc.studentEmail,
+                                    studentPhotoUrl = sc.studentPhotoUrl,
+                                    questionPrompt = sc.questionPrompt,
+                                    marksAwarded = sc.marksAwarded.toFloat(),
+                                    maxMarks = sc.maxMarks.toFloat(),
+                                    gradeLabel = sc.gradeLabel,
+                                    overallRemark = sc.overallRemark,
+                                    strengths = sc.strengths,
+                                    improvements = sc.improvements,
+                                    modelAnswer = sc.modelAnswer,
+                                    markedImageDataUri = sc.markedImageDataUri,
+                                    createdAt = sc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Admin-only real-time streams: Google students directory, chat moderation & ALL Mains scorecards
         if (isRuntimeAdmin) {
             viewModelScope.launch {
                 cloudRepo.observeAllUsersForAdmin()
@@ -537,6 +651,20 @@ class MainViewModel(
                     }
                     .collect { msgs ->
                         _cloudChatMessages.value = msgs
+                    }
+            }
+
+            viewModelScope.launch {
+                cloudRepo.observeScorecardsForAdmin()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w("MainViewModel", "Admin scorecards stream error", firestoreError ?: error)
+                    }
+                    .collect { cards ->
+                        _cloudScorecards.value = cards
                     }
             }
         }
@@ -766,6 +894,10 @@ class MainViewModel(
         _showMainsDialog.value = show
     }
 
+    fun setShowMainsEval(show: Boolean) {
+        _showMainsEvalScreen.value = show
+    }
+
     // Bookmarks, Mistakes, XP
     fun toggleAffairBookmark(item: CurrentAffairEntity) {
         val next = !item.isBookmarked
@@ -898,6 +1030,134 @@ class MainViewModel(
         viewModelScope.launch {
             repository.addQuestions(list)
             showToast("Saved ${list.size} AI questions to Question Bank!")
+        }
+    }
+
+    // Gemini RAS Mains Question Paper Generator
+    fun generateMainsPaper(topic: String, maxMarks: Int) {
+        if (topic.isBlank()) return
+        viewModelScope.launch {
+            _isGeneratingPaper.value = true
+            try {
+                val paper = aiRepository.generateMainsQuestionPaper(topic.trim(), maxMarks)
+                _generatedPaper.value = paper
+                showToast("RAS Mains paper generated ($maxMarks Marks)!")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Mains paper gen failed", e)
+                showToast("Could not generate paper: ${e.localizedMessage ?: "Retry"}")
+            } finally {
+                _isGeneratingPaper.value = false
+            }
+        }
+    }
+
+    // Gemini Red-Pen RAS Mains Copy Evaluator + Room & Firestore Scorecard Sync
+    fun evaluateMainsCopy(
+        questionPrompt: String,
+        maxMarks: Int,
+        answerBitmap: Bitmap?,
+        typedAnswer: String
+    ) {
+        if (answerBitmap == null && typedAnswer.isBlank()) {
+            showToast("Upload a copy photo or type your answer first.")
+            return
+        }
+        viewModelScope.launch {
+            _mainsEvalState.value = MainsEvalUiState.Loading
+            try {
+                val eval = aiRepository.evaluateMainsAnswerWithRedPen(
+                    questionPrompt = questionPrompt.ifBlank { "RAS Mains Practice Question" },
+                    maxMarks = maxMarks,
+                    answerBitmap = answerBitmap,
+                    typedAnswer = typedAnswer
+                )
+                val markedDataUri = withContext(Dispatchers.Default) {
+                    val annotated = RedPenAnnotator.renderCheckedSheet(
+                        source = answerBitmap,
+                        typedText = typedAnswer,
+                        marksAwarded = eval.marksAwarded,
+                        maxMarks = eval.maxMarks,
+                        gradeLabel = eval.gradeLabel,
+                        annotations = eval.annotations
+                    )
+                    RedPenAnnotator.bitmapToCompactDataUri(annotated)
+                }
+                val sName = studentDisplayName.value.ifBlank { "Student" }
+                val localCard = repository.saveScorecard(
+                    MainsScorecardEntity(
+                        studentName = sName,
+                        studentEmail = authEmail.orEmpty(),
+                        studentPhotoUrl = userPhotoUrl.orEmpty(),
+                        questionPrompt = questionPrompt,
+                        marksAwarded = eval.marksAwarded,
+                        maxMarks = eval.maxMarks,
+                        gradeLabel = eval.gradeLabel,
+                        overallRemark = eval.overallRemark,
+                        strengths = eval.strengths,
+                        improvements = eval.improvements,
+                        modelAnswer = eval.modelAnswer,
+                        markedImageDataUri = markedDataUri
+                    )
+                )
+                val cloudRes = cloudRepo.saveMainsScorecard(
+                    studentName = localCard.studentName,
+                    studentEmail = localCard.studentEmail,
+                    studentPhotoUrl = localCard.studentPhotoUrl,
+                    questionPrompt = localCard.questionPrompt,
+                    marksAwarded = localCard.marksAwarded,
+                    maxMarks = localCard.maxMarks,
+                    gradeLabel = localCard.gradeLabel,
+                    overallRemark = localCard.overallRemark,
+                    strengths = localCard.strengths,
+                    improvements = localCard.improvements,
+                    modelAnswer = localCard.modelAnswer,
+                    markedImageDataUri = localCard.markedImageDataUri
+                )
+                val finalCard = cloudRes.getOrNull()?.let { cid ->
+                    repository.saveScorecard(localCard.copy(cloudId = cid))
+                } ?: localCard
+
+                _mainsEvalState.value = MainsEvalUiState.Success(finalCard)
+                repository.addXpAndMinutes(60, 15)
+                syncStatsToCloud()
+                triggerConfetti()
+                showToast("Red-Pen Scorecard saved! +60 XP")
+            } catch (e: TimeoutCancellationException) {
+                Log.e("MainViewModel", "Red-pen evaluation timeout", e)
+                _mainsEvalState.value = MainsEvalUiState.Error("Evaluation timed out. Check network and retry.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Red-pen evaluation failed", e)
+                _mainsEvalState.value = MainsEvalUiState.Error(e.localizedMessage ?: "Evaluation failed. Please retry.")
+            }
+        }
+    }
+
+    fun resetMainsEval() {
+        _mainsEvalState.value = MainsEvalUiState.Idle
+    }
+
+    // Dynamic Gemini Rajasthan Flowchart & Pie Chart Studio
+    fun refreshRajVisualInsight(topic: String) {
+        viewModelScope.launch {
+            _rajVisualLoading.value = true
+            _rajVisualError.value = null
+            try {
+                val insight = aiRepository.generateRajasthanVisualInsight(topic)
+                if (insight.flowchartSteps.isNotEmpty() || insight.pieSlices.isNotEmpty()) {
+                    _rajVisualInsight.value = insight
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("MainViewModel", "Visual insight refresh failed", e)
+                _rajVisualError.value = "Showing cached chart — tap ✨ to refresh online."
+            } finally {
+                _rajVisualLoading.value = false
+            }
         }
     }
 
@@ -1109,6 +1369,53 @@ class MainViewModel(
             repository.deleteUser(user)
             showToast("Removed ${user.name}")
             refreshBackupPreview()
+        }
+    }
+
+    fun adminSaveRajSlide(slide: RajasthanSlideEntity) {
+        viewModelScope.launch {
+            val saved = repository.saveRajasthanSlide(slide)
+            cloudRepo.saveCmsRajSlide(
+                cloudId = saved.cloudId,
+                title = saved.title,
+                factText = saved.factText,
+                category = saved.category,
+                statBadge = saved.statBadge,
+                imageSlot = saved.imageSlot,
+                imageUrl = saved.imageUrl,
+                orderIndex = saved.orderIndex
+            ).onSuccess { cid ->
+                if (saved.cloudId != cid) {
+                    repository.saveRajasthanSlide(saved.copy(cloudId = cid))
+                }
+                showToast(if (slide.id == 0L) "Rajasthan Slide synced to all students!" else "Slide updated in Cloud!")
+            }.onFailure {
+                showToast("Slide saved locally (Cloud requires admin Google account)")
+            }
+        }
+    }
+
+    fun adminDeleteRajSlide(slide: RajasthanSlideEntity) {
+        viewModelScope.launch {
+            repository.deleteRajasthanSlide(slide)
+            if (slide.cloudId.isNotBlank()) cloudRepo.deleteCmsRajSlide(slide.cloudId)
+            showToast("Slide removed")
+        }
+    }
+
+    fun adminRestore50Slides() {
+        viewModelScope.launch {
+            repository.restoreDefault50Slides()
+            triggerConfetti()
+            showToast("All 50 authentic Rajasthan GK slides restored!")
+        }
+    }
+
+    fun adminDeleteScorecard(cloudId: String, localEntity: MainsScorecardEntity?) {
+        viewModelScope.launch {
+            if (localEntity != null) repository.deleteScorecard(localEntity)
+            if (cloudId.isNotBlank()) cloudRepo.deleteMainsScorecard(cloudId)
+            showToast("Scorecard removed")
         }
     }
 

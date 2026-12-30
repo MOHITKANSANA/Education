@@ -1067,75 +1067,150 @@ private fun YouTubeIFrameWebView(
     onPlayStateChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val html = remember(youtubeId) {
-        """
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-          <style>
-            html, body { margin:0; padding:0; background:#000; width:100%; height:100%; overflow:hidden; }
-            #player { width:100%; height:100%; }
-          </style>
-        </head>
-        <body>
-          <div id="player"></div>
-          <script src="https://www.youtube.com/iframe_api"></script>
-          <script>
-            var player;
-            function onYouTubeIframeAPIReady() {
-              player = new YT.Player('player', {
-                videoId: '$youtubeId',
-                playerVars: {
-                  'autoplay': 1, 'controls': 1, 'rel': 0, 'modestbranding': 1,
-                  'playsinline': 1, 'start': $startSeconds
-                },
-                events: {
-                  'onStateChange': function(e) {
-                    if (window.AndroidBridge) {
-                      window.AndroidBridge.onState(e.data === 1);
-                    }
-                  }
-                }
-              });
-              setInterval(function() {
-                if (player && player.getCurrentTime && window.AndroidBridge) {
-                  window.AndroidBridge.onTime(Math.floor(player.getCurrentTime()));
-                }
-              }, 1000);
-            }
-            window.playSafe = function() { if(player && player.playVideo) player.playVideo(); };
-            window.pauseSafe = function() { if(player && player.pauseVideo) player.pauseVideo(); };
-            window.seekToSafe = function(sec) { if(player && player.seekTo) player.seekTo(sec, true); };
-            window.setPlaybackRateSafe = function(rate) { if(player && player.setPlaybackRate) player.setPlaybackRate(rate); };
-          </script>
-        </body>
-        </html>
-        """.trimIndent()
-    }
+    val context = LocalContext.current
+    var embedFailed by remember(youtubeId) { mutableStateOf(false) }
 
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
-                addJavascriptInterface(object {
-                    @JavascriptInterface
-                    fun onTime(sec: Int) { post { onTimeUpdate(sec) } }
-                    @JavascriptInterface
-                    fun onState(playing: Boolean) { post { onPlayStateChange(playing) } }
-                }, "AndroidBridge")
-                loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
-                onWebViewReady(this)
+    key(youtubeId) {
+        val html = remember(youtubeId) {
+            val safeId = youtubeId.replace(Regex("[^A-Za-z0-9_\\-]"), "")
+            val start = startSeconds.coerceAtLeast(0)
+            """
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+              <meta name="referrer" content="strict-origin-when-cross-origin">
+              <style>
+                html, body { margin:0; padding:0; background:#000; width:100%; height:100%; overflow:hidden; }
+                iframe, #ytplayer { width:100%; height:100%; border:0; display:block; }
+              </style>
+            </head>
+            <body>
+              <iframe
+                id="ytplayer"
+                src="https://www.youtube-nocookie.com/embed/$safeId?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&autoplay=1&start=$start&origin=https://www.youtube-nocookie.com"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowfullscreen>
+              </iframe>
+              <script src="https://www.youtube.com/iframe_api"></script>
+              <script>
+                var player;
+                function onYouTubeIframeAPIReady() {
+                  try {
+                    player = new YT.Player('ytplayer', {
+                      events: {
+                        'onStateChange': function(e) {
+                          if (window.AndroidBridge) {
+                            window.AndroidBridge.onState(e.data === 1);
+                          }
+                        },
+                        'onError': function(e) {
+                          if (window.AndroidBridge && (e.data === 101 || e.data === 150 || e.data === 100 || e.data === 2)) {
+                            window.AndroidBridge.onEmbedError(e.data);
+                          }
+                        }
+                      }
+                    });
+                  } catch (err) {}
+                  setInterval(function() {
+                    try {
+                      if (player && player.getCurrentTime && window.AndroidBridge) {
+                        var t = Math.floor(player.getCurrentTime());
+                        if (!isNaN(t) && t >= 0) window.AndroidBridge.onTime(t);
+                      }
+                    } catch (err) {}
+                  }, 1000);
+                }
+                function postCmd(func, args) {
+                  try {
+                    var f = document.getElementById('ytplayer');
+                    if (f && f.contentWindow) {
+                      f.contentWindow.postMessage(JSON.stringify({event:'command', func:func, args:args || []}), '*');
+                    }
+                  } catch (e) {}
+                }
+                window.playSafe = function() { if (player && player.playVideo) player.playVideo(); else postCmd('playVideo'); };
+                window.pauseSafe = function() { if (player && player.pauseVideo) player.pauseVideo(); else postCmd('pauseVideo'); };
+                window.seekToSafe = function(sec) { if (player && player.seekTo) player.seekTo(sec, true); else postCmd('seekTo', [sec, true]); };
+                window.setPlaybackRateSafe = function(rate) { if (player && player.setPlaybackRate) player.setPlaybackRate(rate); else postCmd('setPlaybackRate', [rate]); };
+              </script>
+            </body>
+            </html>
+            """.trimIndent()
+        }
+
+        Box(modifier = modifier.background(Color.Black)) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        settings.userAgentString = settings.userAgentString + " Mobile"
+                        webChromeClient = object : WebChromeClient() {}
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                                val u = request?.url?.toString().orEmpty()
+                                return if (u.startsWith("https://www.youtube") || u.startsWith("https://m.youtube")) {
+                                    false
+                                } else {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, request?.url)) }
+                                    true
+                                }
+                            }
+                        }
+                        addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun onTime(sec: Int) { post { onTimeUpdate(sec) } }
+                            @JavascriptInterface
+                            fun onState(playing: Boolean) { post { onPlayStateChange(playing) } }
+                            @JavascriptInterface
+                            fun onEmbedError(@Suppress("UNUSED_PARAMETER") code: Int) { post { embedFailed = true } }
+                        }, "AndroidBridge")
+                        loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
+                        onWebViewReady(this)
+                    }
+                },
+                update = { },
+                onRelease = { wv ->
+                    wv.stopLoading()
+                    wv.destroy()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Crisp fallback pill when uploader restricts embedding (Error 101/150)
+            if (embedFailed) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color(0xEE0B0F19)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.PlayCircleFilled, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(44.dp))
+                        Text("This video requires opening in YouTube", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$youtubeId")))
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = RoseAlert)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Watch on YouTube", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
-        },
-        update = { },
-        modifier = modifier
-    )
+        }
+    }
 }
 
 @Composable

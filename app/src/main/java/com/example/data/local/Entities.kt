@@ -184,3 +184,35 @@ data class NotificationEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "rajasthan_slides")
+data class RajasthanSlideEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val title: String,
+    val factText: String,
+    val category: String = "Geography",
+    val statBadge: String = "RAS Special",
+    val imageSlot: Int = 0, // 0=Jaipur, 1=Thar, 2=Udaipur, 3=Kumbhalgarh
+    val imageUrl: String = "",
+    val orderIndex: Int = 0
+)
+
+@Entity(tableName = "mains_scorecards")
+data class MainsScorecardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val ownerUid: String = "",
+    val studentName: String = "",
+    val studentEmail: String = "",
+    val studentPhotoUrl: String = "",
+    val questionPrompt: String = "",
+    val marksAwarded: Float = 0f,
+    val maxMarks: Float = 10f,
+    val gradeLabel: String = "Good",
+    val overallRemark: String = "",
+    val strengths: String = "",
+    val improvements: String = "",
+    val modelAnswer: String = "",
+    val markedImageDataUri: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)

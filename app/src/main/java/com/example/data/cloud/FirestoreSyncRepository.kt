@@ -1053,5 +1053,195 @@ class FirestoreSyncRepository(
             db.collection("live_matches").document(matchId).delete().await()
         }
     }
-}
 
+    // --- Shared Rajasthan 50-Fact Slides (Admin CRUD -> All Students Continuous Slider) ---
+
+    fun observePublishedRajSlides(): Flow<List<CloudRajasthanSlide>> =
+        db.collection("cms_raj_slides")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudRajasthanSlide::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.orderIndex }
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_raj_slides")
+                }
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsRajSlide(
+        cloudId: String,
+        title: String,
+        factText: String,
+        category: String,
+        statBadge: String,
+        imageSlot: Int,
+        imageUrl: String,
+        orderIndex: Int,
+    ): Result<String> {
+        var docPath = "cms_raj_slides"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_raj_slides")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            docPath = ref.path
+            val exists = cloudId.isNotBlank() && ref.get().await().exists()
+            val safeImage = imageUrl.trim().take(650_000)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "title" to title.trim().take(160).ifBlank { "Rajasthan Fact" },
+                        "factText" to factText.trim().take(1000),
+                        "category" to category.trim().take(40).ifBlank { "Geography" },
+                        "statBadge" to statBadge.trim().take(60),
+                        "imageSlot" to imageSlot.coerceIn(0, 3).toLong(),
+                        "imageUrl" to safeImage,
+                        "orderIndex" to orderIndex.coerceIn(0, 500).toLong(),
+                        "published" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "title" to title.trim().take(160).ifBlank { "Rajasthan Fact" },
+                        "factText" to factText.trim().take(1000),
+                        "category" to category.trim().take(40).ifBlank { "Geography" },
+                        "statBadge" to statBadge.trim().take(60),
+                        "imageSlot" to imageSlot.coerceIn(0, 3).toLong(),
+                        "imageUrl" to safeImage,
+                        "orderIndex" to orderIndex.coerceIn(0, 500).toLong(),
+                        "published" to true,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsRajSlide(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_raj_slides/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_raj_slides").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- RAS Mains Red-Pen Scorecards (Student writes own; Admin views ALL in colorful slides!) ---
+
+    fun observeScorecardsForAdmin(): Flow<List<CloudMainsScorecard>> =
+        db.collection("mains_scorecards")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudMainsScorecard::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "mains_scorecards")
+                }
+                emit(emptyList())
+            }
+
+    fun observeMyScorecards(userId: String): Flow<List<CloudMainsScorecard>> =
+        db.collection("mains_scorecards")
+            .whereEqualTo("ownerUid", userId)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudMainsScorecard::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    suspend fun saveMainsScorecard(
+        studentName: String,
+        studentEmail: String?,
+        studentPhotoUrl: String?,
+        questionPrompt: String,
+        marksAwarded: Float,
+        maxMarks: Float,
+        gradeLabel: String,
+        overallRemark: String,
+        strengths: String,
+        improvements: String,
+        modelAnswer: String,
+        markedImageDataUri: String,
+    ): Result<String> {
+        var docPath = "mains_scorecards"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("mains_scorecards").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "ownerUid" to uid,
+                    "studentName" to studentName.trim().take(100).ifBlank { "Student" },
+                    "studentEmail" to studentEmail.orEmpty().trim().take(200),
+                    "studentPhotoUrl" to studentPhotoUrl.orEmpty().trim().take(600),
+                    "questionPrompt" to questionPrompt.trim().take(2000).ifBlank { "RAS Mains Question" },
+                    "marksAwarded" to marksAwarded.toDouble().coerceIn(0.0, 200.0),
+                    "maxMarks" to maxMarks.toDouble().coerceIn(1.0, 200.0),
+                    "gradeLabel" to gradeLabel.trim().take(40).ifBlank { "Evaluated" },
+                    "overallRemark" to overallRemark.trim().take(1500),
+                    "strengths" to strengths.trim().take(1500),
+                    "improvements" to improvements.trim().take(1500),
+                    "modelAnswer" to modelAnswer.trim().take(4000),
+                    "markedImageDataUri" to markedImageDataUri.trim().take(680_000),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMainsScorecard(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "mains_scorecards/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("mains_scorecards").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+}

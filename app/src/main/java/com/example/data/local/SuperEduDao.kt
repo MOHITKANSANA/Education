@@ -301,5 +301,45 @@ interface SuperEduDao {
 
     @Delete
     suspend fun deleteNotification(notification: NotificationEntity)
-}
 
+    // Rajasthan 50-Fact Slider
+    @Query("SELECT * FROM rajasthan_slides ORDER BY orderIndex ASC, id ASC")
+    fun observeRajasthanSlides(): Flow<List<RajasthanSlideEntity>>
+
+    @Query("SELECT * FROM rajasthan_slides ORDER BY orderIndex ASC, id ASC")
+    suspend fun getRajasthanSlidesOnce(): List<RajasthanSlideEntity>
+
+    @Query("SELECT * FROM rajasthan_slides WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getRajasthanSlideByCloudId(cloudId: String): RajasthanSlideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRajasthanSlide(slide: RajasthanSlideEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRajasthanSlides(slides: List<RajasthanSlideEntity>)
+
+    @Update
+    suspend fun updateRajasthanSlide(slide: RajasthanSlideEntity)
+
+    @Delete
+    suspend fun deleteRajasthanSlide(slide: RajasthanSlideEntity)
+
+    @Query("DELETE FROM rajasthan_slides")
+    suspend fun clearRajasthanSlides()
+
+    // RAS Mains Red-Pen Scorecards
+    @Query("SELECT * FROM mains_scorecards ORDER BY createdAt DESC")
+    fun observeMainsScorecards(): Flow<List<MainsScorecardEntity>>
+
+    @Query("SELECT * FROM mains_scorecards WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getScorecardByCloudId(cloudId: String): MainsScorecardEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertScorecard(card: MainsScorecardEntity): Long
+
+    @Update
+    suspend fun updateScorecard(card: MainsScorecardEntity)
+
+    @Delete
+    suspend fun deleteScorecard(card: MainsScorecardEntity)
+}

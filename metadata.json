@@ -1,6 +1,6 @@
 {
-  "name": "SuperEdu PRO MAX",
-  "description": "All-in-one Android education app for RPSC RAS, Sainik School (AISSEE), RMS, RIMC, JNV, and Class 8-12 NCERT/RBSE with local mobile sign-up, custom speed YouTube player, OMR simulator, Speed Maths, AI Doubt Engine, and full CRUD Admin CMS.",
+  "name": "SUPER RAS RAJASTHAN",
+  "description": "SUPER RAS RAJASTHAN — Royal Rajasthani exam prep app with continuous 50-fact Rajasthan slider, Gemini Red-Pen RAS Mains answer checker & scorecards, live Gemini flowcharts & pie charts, 3 crystal-clear YouTube + Drive PDF players, Pink OMR studio, and Admin CMS.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

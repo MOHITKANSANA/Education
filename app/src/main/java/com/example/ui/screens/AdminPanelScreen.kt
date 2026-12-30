@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.cloud.CloudChatMessage
+import com.example.data.cloud.CloudMainsScorecard
 import com.example.data.cloud.CloudUserProfile
 import com.example.data.local.*
 import com.example.ui.components.GlassCard
@@ -59,6 +60,9 @@ fun AdminPanelScreen(
     currentAffairs: List<CurrentAffairEntity>,
     questions: List<QuestionEntity>,
     notifications: List<NotificationEntity> = emptyList(),
+    rajasthanSlides: List<RajasthanSlideEntity> = emptyList(),
+    adminScorecards: List<CloudMainsScorecard> = emptyList(),
+    localScorecards: List<MainsScorecardEntity> = emptyList(),
     cloudChatMessages: List<CloudChatMessage> = emptyList(),
     localChatMessages: List<ChatMessageEntity> = emptyList(),
     pdfCount: Int,
@@ -74,6 +78,10 @@ fun AdminPanelScreen(
     onDeleteAffair: (CurrentAffairEntity) -> Unit,
     onSaveQuestion: (QuestionEntity) -> Unit,
     onDeleteQuestion: (QuestionEntity) -> Unit,
+    onSaveRajSlide: (RajasthanSlideEntity) -> Unit = {},
+    onDeleteRajSlide: (RajasthanSlideEntity) -> Unit = {},
+    onRestore50Slides: () -> Unit = {},
+    onDeleteScorecard: (String, MainsScorecardEntity?) -> Unit = { _, _ -> },
     onSendBroadcast: (String, String, String) -> Unit = { _, _, _ -> },
     onDeleteNotification: (NotificationEntity) -> Unit = {},
     onDeleteCloudChat: (CloudChatMessage) -> Unit = {},
@@ -108,7 +116,7 @@ fun AdminPanelScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close Admin")
                 }
                 Column {
-                    Text("Admin CMS Panel", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("SUPER RAS RAJASTHAN CMS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
                     Text(if (unlocked) "Full CRUD Unlocked • Room + Cloud Sync" else "Protected • Admin PIN: 1234", style = MaterialTheme.typography.labelSmall, color = if (unlocked) EmeraldNeon else SaffronGold)
                 }
             }
@@ -187,9 +195,12 @@ fun AdminPanelScreen(
         } else {
             val totalStudents = if (cloudUsers.isNotEmpty()) cloudUsers.size else users.size
             val totalChats = if (cloudChatMessages.isNotEmpty()) cloudChatMessages.size else localChatMessages.size
+            val totalScorecards = if (adminScorecards.isNotEmpty()) adminScorecards.size else localScorecards.size
             ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 12.dp) {
                 listOf(
                     "Overview",
+                    "Raj Slides (${rajasthanSlides.size})",
+                    "Scorecards ($totalScorecards)",
                     "Students ($totalStudents)",
                     "Batches",
                     "YT + Drive PDF",
@@ -201,20 +212,22 @@ fun AdminPanelScreen(
                 ).forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
-                        if (idx == 8) onRefreshBackup()
+                        if (idx == 10) onRefreshBackup()
                     }, text = { Text(label, fontWeight = FontWeight.SemiBold) })
                 }
             }
 
             when (activeTab) {
                 0 -> AdminOverviewTab(totalStudents, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
-                1 -> AdminStudentsTab(cloudUsers, users, onDeleteUser)
-                2 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
-                3 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
-                4 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
-                5 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
-                6 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
-                7 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
+                1 -> AdminRajSlidesTab(rajasthanSlides, onSaveRajSlide, onDeleteRajSlide, onRestore50Slides)
+                2 -> AdminScorecardsTab(adminScorecards, localScorecards, onDeleteScorecard)
+                3 -> AdminStudentsTab(cloudUsers, users, onDeleteUser)
+                4 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
+                5 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
+                6 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
+                7 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
+                8 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
+                9 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
                 else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
             }
         }
@@ -1121,6 +1134,218 @@ private fun AdminBackupTab(
                         lineHeight = 14.sp,
                         color = LocalSuperEduColors.current.subtleText
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminRajSlidesTab(
+    slides: List<RajasthanSlideEntity>,
+    onSave: (RajasthanSlideEntity) -> Unit,
+    onDelete: (RajasthanSlideEntity) -> Unit,
+    onRestore50: () -> Unit
+) {
+    val context = LocalContext.current
+    var editingId by remember { mutableLongStateOf(0L) }
+    var editingCloudId by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var factText by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Geography") }
+    var statBadge by remember { mutableStateOf("") }
+    var imageSlot by remember { mutableIntStateOf(0) }
+    var imageUrl by remember { mutableStateOf("") }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            ImageDataUtils.uriToCompactDataUri(context, uri)?.let { imageUrl = it }
+        }
+    }
+
+    fun reset() {
+        editingId = 0L; editingCloudId = ""; title = ""; factText = ""; category = "Geography"; statBadge = ""; imageSlot = 0; imageUrl = ""
+    }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            GlassCard(cornerRadius = 18.dp, borderColor = SaffronGold.copy(alpha = 0.65f), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (editingId > 0L) "Edit Rajasthan Slide #$editingId" else "Add Rajasthan Fact Slide (10s Loop)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = SaffronGold
+                        )
+                        if (editingId > 0L) TextButton(onClick = ::reset) { Text("Cancel") }
+                    }
+                    Text("No banners exist on Home — only these colorful 50 Rajasthan exam slides rotate every 10 seconds!", fontSize = 11.sp, color = LocalSuperEduColors.current.subtleText)
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Slide Heading (Hindi/English)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = factText, onValueChange = { factText = it }, label = { Text("Exam Fact Text (2–3 crisp lines)") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = statBadge, onValueChange = { statBadge = it }, label = { Text("Stat Badge") }, placeholder = { Text("e.g., 3,42,239 km²") }, modifier = Modifier.weight(1f))
+                    }
+                    Text("Select Built-in Rajasthan Photo:", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Jaipur", "Thar", "Udaipur", "Fort").forEachIndexed { idx, label ->
+                            FilterChip(
+                                selected = imageSlot == idx,
+                                onClick = { imageSlot = idx },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = if (ImageDataUtils.isDataUri(imageUrl)) "[Custom Gallery Photo Attached ✓]" else imageUrl,
+                        onValueChange = { if (!ImageDataUtils.isDataUri(it)) imageUrl = it },
+                        label = { Text("Or Custom Photo URL (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = { galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Gallery Photo", fontSize = 12.sp)
+                        }
+                        if (imageUrl.isNotBlank()) {
+                            OutlinedButton(onClick = { imageUrl = "" }) { Text("Clear", fontSize = 12.sp) }
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank() && factText.isNotBlank()) {
+                                onSave(
+                                    RajasthanSlideEntity(
+                                        id = editingId,
+                                        cloudId = editingCloudId,
+                                        title = title.trim(),
+                                        factText = factText.trim(),
+                                        category = category.ifBlank { "Rajasthan GK" },
+                                        statBadge = statBadge.trim(),
+                                        imageSlot = imageSlot,
+                                        imageUrl = imageUrl.trim(),
+                                        orderIndex = if (editingId > 0L) (slides.find { it.id == editingId }?.orderIndex ?: 0) else (slides.size + 1)
+                                    )
+                                )
+                                reset()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_raj_slide_btn")
+                    ) {
+                        Text(if (editingId > 0L) "Update Slide (Cloud Sync)" else "Publish Rajasthan Slide", fontWeight = FontWeight.ExtraBold)
+                    }
+                    OutlinedButton(onClick = onRestore50, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Restore All 50 Authentic Rajasthan Slides")
+                    }
+                }
+            }
+        }
+        items(slides, key = { "rs_${it.id}" }) { s ->
+            val previewRes = when (s.imageSlot % 4) {
+                0 -> R.drawable.img_raj_hero_jaipur
+                1 -> R.drawable.img_raj_hero_thar
+                2 -> R.drawable.img_raj_hero_udaipur
+                else -> R.drawable.img_raj_hero_kumbhalgarh
+            }
+            GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (s.imageUrl.isNotBlank()) {
+                        SmartImage(model = s.imageUrl, contentDescription = s.title, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
+                    } else {
+                        AsyncImage(model = previewRes, contentDescription = s.title, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${s.orderIndex}. ${s.title}", fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                        Text("${s.category} • ${s.statBadge}", style = MaterialTheme.typography.labelSmall, color = SaffronGold, maxLines = 1)
+                    }
+                    IconButton(onClick = {
+                        editingId = s.id; editingCloudId = s.cloudId; title = s.title; factText = s.factText
+                        category = s.category; statBadge = s.statBadge; imageSlot = s.imageSlot; imageUrl = s.imageUrl
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Slide", tint = SaffronGold) }
+                    IconButton(onClick = { onDelete(s) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Slide", tint = RoseAlert) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminScorecardsTab(
+    cloudCards: List<CloudMainsScorecard>,
+    localCards: List<MainsScorecardEntity>,
+    onDelete: (String, MainsScorecardEntity?) -> Unit
+) {
+    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+    val ext = LocalSuperEduColors.current
+    val merged = remember(cloudCards, localCards) {
+        if (cloudCards.isNotEmpty()) {
+            cloudCards.map { sc ->
+                MainsScorecardEntity(
+                    id = sc.id.hashCode().toLong(),
+                    cloudId = sc.id,
+                    studentName = sc.studentName,
+                    studentEmail = sc.studentEmail,
+                    studentPhotoUrl = sc.studentPhotoUrl,
+                    questionPrompt = sc.questionPrompt,
+                    marksAwarded = sc.marksAwarded.toFloat(),
+                    maxMarks = sc.maxMarks.toFloat(),
+                    gradeLabel = sc.gradeLabel,
+                    overallRemark = sc.overallRemark,
+                    strengths = sc.strengths,
+                    improvements = sc.improvements,
+                    modelAnswer = sc.modelAnswer,
+                    markedImageDataUri = sc.markedImageDataUri,
+                    createdAt = sc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                ) to (null as MainsScorecardEntity?)
+            }
+        } else {
+            localCards.map { it to it }
+        }
+    }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            GlassCard(cornerRadius = 16.dp, borderColor = Color(0xFFDC2626).copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("RAS Mains Red-Pen Scorecards", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
+                        Text("${merged.size} evaluated copies shown as colorful slides", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = Color(0xFFDC2626)) {
+                        Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                }
+            }
+        }
+        if (merged.isEmpty()) {
+            item {
+                Text("No students have uploaded a Mains copy yet. Checked answer sheets appear here automatically!", color = ext.subtleText, modifier = Modifier.padding(16.dp))
+            }
+        } else {
+            items(merged, key = { (card, _) -> "sc_${card.cloudId.ifBlank { card.id.toString() }}" }) { (card, localRef) ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ScorecardSlideCard(card = card, timestamp = fmt.format(Date(card.createdAt)))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { onDelete(card.cloudId, localRef) }) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Scorecard", tint = RoseAlert, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Remove", color = RoseAlert, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }

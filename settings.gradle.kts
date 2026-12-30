@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SuperEdu PRO MAX"
+rootProject.name = "SUPER RAS RAJASTHAN"
 
 include(":app")

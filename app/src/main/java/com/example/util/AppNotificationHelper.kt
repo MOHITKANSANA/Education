@@ -16,7 +16,7 @@ import com.example.R
 
 object AppNotificationHelper {
     private const val CHANNEL_ID = "superedu_broadcast_channel"
-    private const val CHANNEL_NAME = "SuperEdu Live Alerts & Notices"
+    private const val CHANNEL_NAME = "SUPER RAS RAJASTHAN Live Alerts"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -60,7 +60,7 @@ object AppNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title.ifBlank { "SuperEdu PRO MAX" })
+            .setContentTitle(title.ifBlank { "SUPER RAS RAJASTHAN" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -32,13 +33,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.ai.RajasthanVisualInsight
 import com.example.data.local.CurrentAffairEntity
 import com.example.data.local.LectureEntity
+import com.example.data.local.RajasthanFactsSeed
+import com.example.data.local.RajasthanSlideEntity
 import com.example.data.local.StudyStatEntity
 import com.example.ui.components.DailyTargetRing
 import com.example.ui.components.GlassCard
+import com.example.ui.components.RajasthanVisualStudioCard
 import com.example.ui.components.SmartImage
 import com.example.ui.components.bounceClick
+import com.example.ui.components.defaultRajasthanInsight
 import com.example.ui.theme.*
 import com.example.viewmodel.ExamOption
 import com.example.viewmodel.MainTab
@@ -56,6 +62,10 @@ fun HomeDashboardScreen(
     stats: StudyStatEntity,
     themeMode: AppThemeMode,
     liveLecture: LectureEntity?,
+    rajasthanSlides: List<RajasthanSlideEntity> = emptyList(),
+    rajVisualInsight: RajasthanVisualInsight = defaultRajasthanInsight(),
+    rajVisualLoading: Boolean = false,
+    rajVisualError: String? = null,
     currentAffairs: List<CurrentAffairEntity>,
     onOpenDrawer: () -> Unit = {},
     onSwitchExam: () -> Unit,
@@ -66,6 +76,9 @@ fun HomeDashboardScreen(
     onLogout: () -> Unit,
     onJoinLiveClass: (LectureEntity) -> Unit,
     onOpenMainsDialog: () -> Unit,
+    onOpenMainsEval: () -> Unit = {},
+    onSelectRajTopic: (String) -> Unit = {},
+    onRefreshRajVisual: (String) -> Unit = {},
     onToggleAffairBookmark: (CurrentAffairEntity) -> Unit,
     onNavigateTab: (MainTab) -> Unit,
     onNavigateTool: (ToolDestination) -> Unit,
@@ -307,52 +320,12 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Auto-Sliding Hero Carousel
+        // Unstoppable Continuous 10-Second 50-Fact Rajasthan Heritage & GK Slider
         item {
-            val pagerState = rememberPagerState(pageCount = { 3 })
-            LaunchedEffect(Unit) {
-                while (true) {
-                    delay(4800)
-                    val next = (pagerState.currentPage + 1) % 3
-                    pagerState.animateScrollToPage(next)
-                }
+            val effectiveSlides = remember(rajasthanSlides) {
+                rajasthanSlides.ifEmpty { RajasthanFactsSeed.all50Slides() }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(end = 10.dp),
-                    pageSpacing = 12.dp
-                ) { page ->
-                    when (page) {
-                        0 -> LiveNowHeroCard(
-                            lecture = liveLecture,
-                            onJoin = { liveLecture?.let(onJoinLiveClass) ?: onNavigateTab(MainTab.BATCHES) }
-                        )
-                        1 -> DailyMainsHeroCard(onOpenMains = onOpenMainsDialog)
-                        else -> CurrentAffairsHeroCard(
-                            affair = currentAffairs.firstOrNull(),
-                            onToggleBookmark = { currentAffairs.firstOrNull()?.let(onToggleAffairBookmark) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(3) { idx ->
-                        val active = pagerState.currentPage == idx
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .width(if (active) 24.dp else 8.dp)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(if (active) ElectricCyan else ext.glassBorder)
-                        )
-                    }
-                }
-            }
+            Rajasthan50FactSlider(slides = effectiveSlides)
         }
 
         // Admin CMS link now lives cleanly inside the slide-out Navigation Sidebar!
@@ -389,7 +362,7 @@ fun HomeDashboardScreen(
                 BentoTile("Rank Calculator", "Score • Cut-off • Graph", Icons.Filled.BarChart, RoyalBlueLight, RoyalBlue) { onNavigateTool(ToolDestination.RANK_CALC) },
                 BentoTile("Custom Course Builder", "Pick Chapters & Teachers", Icons.Filled.Extension, TealGlow, EmeraldDark) { onNavigateTool(ToolDestination.COURSE_BUILDER) },
                 BentoTile("OMR Practice Simulator", "Ink-pen Bubble Sheet", Icons.Filled.GridOn, AmberFire, GradientOrangeRed) { onOpenOmr() },
-                BentoTile("RBSE vs NCERT Toggle", "Side-by-Side Sync", Icons.Filled.CompareArrows, MagentaPulse, CyberViolet) { onNavigateTab(MainTab.LIBRARY) }
+                BentoTile("Red-Pen Mains AI", "Upload Copy • Get Marks", Icons.Filled.EditNote, Color(0xFFDC2626), Color(0xFF9D174D)) { onOpenMainsEval() }
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 tiles.chunked(2).forEach { pair ->
@@ -400,6 +373,17 @@ fun HomeDashboardScreen(
                     }
                 }
             }
+        }
+
+        // Dynamic Gemini Rajasthan Flowchart & Pie Chart Visual Studio
+        item {
+            RajasthanVisualStudioCard(
+                insight = rajVisualInsight,
+                isLoading = rajVisualLoading,
+                errorMessage = rajVisualError,
+                onSelectTopic = onSelectRajTopic,
+                onRefresh = onRefreshRajVisual
+            )
         }
 
         // Daily Current Affairs Feed
@@ -489,208 +473,211 @@ fun HomeDashboardScreen(
 }
 
 @Composable
-private fun LiveNowHeroCard(lecture: LectureEntity?, onJoin: () -> Unit) {
-    val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_rajasthan) else null
-    val pulse = rememberInfiniteTransition(label = "liveDot")
-    val dotAlpha by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "dot")
+private fun Rajasthan50FactSlider(slides: List<RajasthanSlideEntity>) {
+    val safeSlides = slides.ifEmpty { return }
+    val virtualCount = Int.MAX_VALUE
+    val startIndex = remember(safeSlides.size) { (virtualCount / 2) - ((virtualCount / 2) % safeSlides.size) }
+    val pagerState = rememberPagerState(initialPage = startIndex, pageCount = { virtualCount })
+    val ext = LocalSuperEduColors.current
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(178.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .bounceClick(onClick = onJoin)
-            .testTag("hero_live_card")
-    ) {
-        AsyncImage(
-            model = R.drawable.img_hero_rajasthan,
-            contentDescription = "Live Class Banner",
-            placeholder = previewHero,
-            error = previewHero,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.horizontalGradient(listOf(Color(0xE60B1120), Color(0x991E1B4B), Color(0x44000000))))
-                .padding(16.dp)
-        ) {
-            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+    // Unstoppable continuous 10-second loop across all 50 Rajasthan slides
+    LaunchedEffect(safeSlides.size) {
+        while (true) {
+            delay(10_000L)
+            val next = pagerState.currentPage + 1
+            pagerState.animateScrollToPage(
+                page = next,
+                animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val currentLogicalIndex = pagerState.currentPage % safeSlides.size
+    val kenBurns = rememberInfiniteTransition(label = "rajKenBurns")
+    val bgScale by kenBurns.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(9500, easing = LinearEasing), RepeatMode.Reverse),
+        label = "bgScale"
+    )
+
+    // Smooth 10-second countdown progress bar synced to slide index
+    val progressAnim = remember { Animatable(0f) }
+    LaunchedEffect(pagerState.currentPage) {
+        progressAnim.snapTo(0f)
+        progressAnim.animateTo(1f, animationSpec = tween(10_000, easing = LinearEasing))
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalPager(
+            state = pagerState,
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth().testTag("rajasthan_50_slider")
+        ) { page ->
+            val slide = safeSlides[page % safeSlides.size]
+            val heroDrawable = when (slide.imageSlot % 4) {
+                0 -> R.drawable.img_raj_hero_jaipur
+                1 -> R.drawable.img_raj_hero_thar
+                2 -> R.drawable.img_raj_hero_udaipur
+                else -> R.drawable.img_raj_hero_kumbhalgarh
+            }
+            val overlayGrad = when (slide.imageSlot % 4) {
+                0 -> listOf(Color(0xD9450A0A), Color(0x8C7C2D12), Color(0x40000000))
+                1 -> listOf(Color(0xD9431407), Color(0x80B45309), Color(0x38000000))
+                2 -> listOf(Color(0xD90F172A), Color(0x8C1E3A8A), Color(0x38000000))
+                else -> listOf(Color(0xD9064E3B), Color(0x80155E75), Color(0x38000000))
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(216.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.5.dp, SaffronGold.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+            ) {
+                if (slide.imageUrl.isNotBlank()) {
+                    SmartImage(
+                        model = slide.imageUrl,
+                        contentDescription = slide.title,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = bgScale
+                                scaleY = bgScale
+                            }
+                    )
+                } else {
+                    AsyncImage(
+                        model = heroDrawable,
+                        contentDescription = slide.title,
+                        placeholder = painterResource(heroDrawable),
+                        error = painterResource(heroDrawable),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = bgScale
+                                scaleY = bgScale
+                            }
+                    )
+                }
+
+                // Rich royal gradient overlay for crystal-clear Hindi/English readability
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.horizontalGradient(overlayGrad))
+                        .padding(16.dp)
                 ) {
-                    Surface(shape = RoundedCornerShape(50), color = RoseAlert) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color.White.copy(alpha = dotAlpha)))
-                            Text("LIVE NOW", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(50), color = SaffronGold) {
+                                    Text(
+                                        text = slide.category.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF1F1200),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (slide.statBadge.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        border = BorderStroke(1.dp, WarmGold.copy(alpha = 0.5f))
+                                    ) {
+                                        Text(
+                                            text = slide.statBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = WarmGold,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.52f)) {
+                                Text(
+                                    text = "${(page % safeSlides.size) + 1} / ${safeSlides.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = slide.title,
+                                fontFamily = DevanagariFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = slide.factText,
+                                fontFamily = DevanagariFontFamily,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                color = Color(0xFFFDF8F0),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "SUPER RAS • राजस्थान दर्शन",
+                                    fontFamily = DevanagariFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = WarmGold
+                                )
+                                LinearProgressIndicator(
+                                    progress = { progressAnim.value },
+                                    color = SaffronGold,
+                                    trackColor = Color.White.copy(alpha = 0.25f),
+                                    modifier = Modifier.weight(1f).height(3.dp).clip(CircleShape)
+                                )
+                            }
                         }
                     }
-                    Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.45f)) {
-                        Text(
-                            if ((lecture?.liveViewers ?: 0) > 0) "${lecture?.liveViewers} watching" else (if (lecture?.isLive == true) "Classroom Live" else "Recorded Class"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = lecture?.chapterName ?: "हमारा राजस्थान - Chapter 1",
-                        fontFamily = DevanagariFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = Color.White
-                    )
-                    Text(
-                        text = lecture?.title ?: "स्थिति एवं विस्तार • 41 Districts Updated",
-                        fontFamily = DevanagariFontFamily,
-                        fontSize = 13.sp,
-                        color = WarmGold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Surface(shape = RoundedCornerShape(50), color = SaffronGold) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color(0xFF1F1200), modifier = Modifier.size(16.dp))
-                            Text("Join Class", style = MaterialTheme.typography.labelLarge, color = Color(0xFF1F1200), fontWeight = FontWeight.Bold)
-                        }
-                    }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun DailyMainsHeroCard(onOpenMains: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(178.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(DeepIndigo, Color(0xFF581C87), Color(0xFF9D174D))))
-            .bounceClick(onClick = onOpenMains)
-            .padding(16.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            Surface(shape = RoundedCornerShape(50), color = WarmGold.copy(alpha = 0.25f)) {
-                Text(
-                    "Springboard Style • Daily Mains Q",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = WarmGold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-            Text(
-                text = "आज का सवाल (50 शब्द): राजस्थान की भौगोलिक स्थिति का आर्थिक महत्व लिखें।",
-                fontFamily = DevanagariFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = Color.White,
-                lineHeight = 22.sp
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(shape = RoundedCornerShape(50), color = EmeraldNeon) {
-                    Text(
-                        "Write Answer",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFF052E16),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
-                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.2f)) {
-                    Text(
-                        "Model Answer देखें",
-                        fontFamily = DevanagariFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CurrentAffairsHeroCard(
-    affair: CurrentAffairEntity?,
-    onToggleBookmark: () -> Unit
-) {
-    val previewCa = if (LocalInspectionMode.current) painterResource(R.drawable.img_current_affairs) else null
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(178.dp)
-            .clip(RoundedCornerShape(22.dp))
-    ) {
-        if (!affair?.imageUrl.isNullOrBlank()) {
-            SmartImage(
-                model = affair!!.imageUrl,
-                contentDescription = affair.headline,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            AsyncImage(
-                model = R.drawable.img_current_affairs,
-                contentDescription = "Daily Current Affairs",
-                placeholder = previewCa,
-                error = previewCa,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0x880B1120), Color(0xE60B1120))))
-                .padding(16.dp)
+        // Compact dot window showing active position inside the 50 facts
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = RoundedCornerShape(50), color = ElectricCyan.copy(alpha = 0.85f)) {
-                        Text("Utkarsh Style • Current Affairs", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                    }
-                    IconButton(onClick = onToggleBookmark) {
-                        Icon(
-                            if (affair?.isBookmarked == true) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Bookmark",
-                            tint = if (affair?.isBookmarked == true) RoseAlert else Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = affair?.headline ?: "राजस्थान 41 जिलों के अद्यतन मानचित्र एवं सौर ऊर्जा रिकॉर्ड",
-                        fontFamily = DevanagariFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = affair?.summary ?: "RAS Prelims & Mains के लिए त्वरित 1-लाइन सार",
-                        fontFamily = DevanagariFontFamily,
-                        fontSize = 12.sp,
-                        color = Color(0xFFE2E8F0),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            val windowCount = minOf(10, safeSlides.size)
+            val activeDot = currentLogicalIndex % windowCount
+            repeat(windowCount) { idx ->
+                val active = idx == activeDot
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .width(if (active) 22.dp else 6.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(if (active) SaffronGold else ext.glassBorder)
+                )
             }
         }
     }

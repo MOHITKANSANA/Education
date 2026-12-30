@@ -190,3 +190,40 @@ data class CloudLiveMatch(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CloudRajasthanSlide(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val title: String = "",
+    val factText: String = "",
+    val category: String = "Geography",
+    val statBadge: String = "",
+    val imageSlot: Long = 0L,
+    val imageUrl: String = "",
+    val orderIndex: Long = 0L,
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudMainsScorecard(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val studentName: String = "",
+    val studentEmail: String = "",
+    val studentPhotoUrl: String = "",
+    val questionPrompt: String = "",
+    val marksAwarded: Double = 0.0,
+    val maxMarks: Double = 10.0,
+    val gradeLabel: String = "Good",
+    val overallRemark: String = "",
+    val strengths: String = "",
+    val improvements: String = "",
+    val modelAnswer: String = "",
+    val markedImageDataUri: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)

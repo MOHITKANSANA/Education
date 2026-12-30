@@ -45,7 +45,7 @@ fun AuthSignUpScreen(
 
     val ext = LocalSuperEduColors.current
     val isInspection = LocalInspectionMode.current
-    val previewCrest = if (isInspection) painterResource(R.drawable.ic_superedu_crest) else null
+    val previewCrest = if (isInspection) painterResource(R.drawable.ic_super_ras_crest) else null
 
     // Silent auto sign-in for returning authorized Google accounts
     LaunchedEffect(Unit) {
@@ -88,8 +88,8 @@ fun AuthSignUpScreen(
                     .border(2.dp, Brush.linearGradient(listOf(SaffronGold, ElectricCyan)), RoundedCornerShape(26.dp))
             ) {
                 AsyncImage(
-                    model = R.drawable.ic_superedu_crest,
-                    contentDescription = "SuperEdu Logo",
+                    model = R.drawable.ic_super_ras_crest,
+                    contentDescription = "SUPER RAS RAJASTHAN Logo",
                     placeholder = previewCrest,
                     error = previewCrest,
                     contentScale = ContentScale.Crop,
@@ -100,8 +100,8 @@ fun AuthSignUpScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "SuperEdu PRO MAX",
-                style = MaterialTheme.typography.headlineLarge,
+                text = "SUPER RAS RAJASTHAN",
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center

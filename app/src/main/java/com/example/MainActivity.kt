@@ -232,6 +232,9 @@ private fun SuperEduApp(
     val pdfLibrary by vm.pdfLibrary.collectAsStateWithLifecycle()
     val omrTests by vm.omrTests.collectAsStateWithLifecycle()
     val publishedOmrTests by vm.publishedOmrTests.collectAsStateWithLifecycle()
+    val rajasthanSlides by vm.rajasthanSlides.collectAsStateWithLifecycle()
+    val mainsScorecards by vm.mainsScorecards.collectAsStateWithLifecycle()
+    val cloudScorecards by vm.cloudScorecards.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
 
@@ -243,6 +246,7 @@ private fun SuperEduApp(
     val showSavedVault by vm.showSavedVault.collectAsStateWithLifecycle()
     val showAdminPanel by vm.showAdminPanel.collectAsStateWithLifecycle()
     val showPinkOmrPage by vm.showPinkOmrPage.collectAsStateWithLifecycle()
+    val showMainsEvalScreen by vm.showMainsEvalScreen.collectAsStateWithLifecycle()
     val showNotifications by vm.showNotificationsSheet.collectAsStateWithLifecycle()
     val showMainsDialog by vm.showMainsDialog.collectAsStateWithLifecycle()
     val omrOverride by vm.activeOmrOverride.collectAsStateWithLifecycle()
@@ -250,6 +254,12 @@ private fun SuperEduApp(
 
     val doubtState by vm.doubtState.collectAsStateWithLifecycle()
     val aiQuizState by vm.aiQuizState.collectAsStateWithLifecycle()
+    val mainsEvalState by vm.mainsEvalState.collectAsStateWithLifecycle()
+    val generatedPaper by vm.generatedPaper.collectAsStateWithLifecycle()
+    val isGeneratingPaper by vm.isGeneratingPaper.collectAsStateWithLifecycle()
+    val rajVisualInsight by vm.rajVisualInsight.collectAsStateWithLifecycle()
+    val rajVisualLoading by vm.rajVisualLoading.collectAsStateWithLifecycle()
+    val rajVisualError by vm.rajVisualError.collectAsStateWithLifecycle()
     val confettiBurstId by vm.confettiBurstId.collectAsStateWithLifecycle()
     val statusToast by vm.statusToast.collectAsStateWithLifecycle()
     val backupJson by vm.backupJsonPreview.collectAsStateWithLifecycle()
@@ -280,6 +290,9 @@ private fun SuperEduApp(
                     currentAffairs = currentAffairs,
                     questions = questions,
                     notifications = notifications,
+                    rajasthanSlides = rajasthanSlides,
+                    adminScorecards = cloudScorecards,
+                    localScorecards = mainsScorecards,
                     cloudChatMessages = cloudChatMessages,
                     localChatMessages = chatMessages,
                     pdfCount = pdfLibrary.size,
@@ -295,6 +308,10 @@ private fun SuperEduApp(
                     onDeleteAffair = vm::adminDeleteCurrentAffair,
                     onSaveQuestion = vm::adminSaveQuestion,
                     onDeleteQuestion = vm::adminDeleteQuestion,
+                    onSaveRajSlide = vm::adminSaveRajSlide,
+                    onDeleteRajSlide = vm::adminDeleteRajSlide,
+                    onRestore50Slides = vm::adminRestore50Slides,
+                    onDeleteScorecard = vm::adminDeleteScorecard,
                     onSendBroadcast = vm::adminSendBroadcast,
                     onDeleteNotification = vm::adminDeleteNotification,
                     onDeleteCloudChat = vm::adminDeleteCloudChat,
@@ -304,6 +321,18 @@ private fun SuperEduApp(
                     onGetExportJson = vm::getExportJson,
                     onImportJson = vm::importBackupJson,
                     onResetData = vm::resetAuthenticData
+                )
+            }
+            showMainsEvalScreen -> {
+                MainsEvaluationScreen(
+                    evalState = mainsEvalState,
+                    generatedPaper = generatedPaper,
+                    isGeneratingPaper = isGeneratingPaper,
+                    scorecards = mainsScorecards,
+                    onBack = { vm.setShowMainsEval(false) },
+                    onGeneratePaper = vm::generateMainsPaper,
+                    onEvaluate = vm::evaluateMainsCopy,
+                    onResetEval = vm::resetMainsEval
                 )
             }
             showPinkOmrPage -> {
@@ -369,21 +398,34 @@ private fun SuperEduApp(
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .background(Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF6D28D9))))
+                                                        .background(Brush.linearGradient(listOf(Color(0xFF581C1C), Color(0xFF831843), Color(0xFFB45309))))
                                                         .padding(16.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    AsyncImage(
-                                                        model = vm.userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
-                                                        contentDescription = "Student Avatar",
-                                                        error = painterResource(R.drawable.img_student_avatar),
-                                                        placeholder = painterResource(R.drawable.img_student_avatar),
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier
-                                                            .size(58.dp)
-                                                            .clip(CircleShape)
-                                                            .border(2.dp, SaffronGold, CircleShape)
-                                                    )
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        AsyncImage(
+                                                            model = vm.userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
+                                                            contentDescription = "Student Avatar",
+                                                            error = painterResource(R.drawable.img_student_avatar),
+                                                            placeholder = painterResource(R.drawable.img_student_avatar),
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(54.dp)
+                                                                .clip(CircleShape)
+                                                                .border(2.dp, SaffronGold, CircleShape)
+                                                        )
+                                                        Spacer(modifier = Modifier.weight(1f))
+                                                        AsyncImage(
+                                                            model = R.drawable.ic_super_ras_crest,
+                                                            contentDescription = "SUPER RAS RAJASTHAN",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(40.dp)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .border(1.dp, SaffronGold, RoundedCornerShape(10.dp))
+                                                        )
+                                                    }
+                                                    Text("SUPER RAS RAJASTHAN", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SaffronGold)
                                                     Text(studentName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.White)
                                                     if (!vm.authEmail.isNullOrBlank()) {
                                                         Text(vm.authEmail, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f))
@@ -411,6 +453,13 @@ private fun SuperEduApp(
                                                 icon = { Icon(Icons.Filled.PlayCircleFilled, contentDescription = null, tint = EmeraldNeon) },
                                                 selected = selectedTab == MainTab.BATCHES,
                                                 onClick = { vm.selectTab(MainTab.BATCHES); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("RAS Red-Pen Mains AI") },
+                                                icon = { Icon(Icons.Filled.EditNote, contentDescription = null, tint = Color(0xFFDC2626)) },
+                                                selected = false,
+                                                onClick = { vm.setShowMainsEval(true); drawerScope.launch { drawerState.close() } },
+                                                modifier = Modifier.testTag("drawer_mains_eval_btn")
                                             )
                                             NavigationDrawerItem(
                                                 label = { Text("Pink OMR Studio (Live)") },
@@ -496,6 +545,10 @@ private fun SuperEduApp(
                                                 stats = stats,
                                                 themeMode = themeMode,
                                                 liveLecture = lectures.firstOrNull { it.isLive } ?: lectures.firstOrNull(),
+                                                rajasthanSlides = rajasthanSlides,
+                                                rajVisualInsight = rajVisualInsight,
+                                                rajVisualLoading = rajVisualLoading,
+                                                rajVisualError = rajVisualError,
                                                 currentAffairs = currentAffairs,
                                                 onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                                                 onSwitchExam = vm::openExamChoice,
@@ -506,6 +559,9 @@ private fun SuperEduApp(
                                                 onLogout = onSignOut,
                                                 onJoinLiveClass = vm::requestPlayLecture,
                                                 onOpenMainsDialog = { vm.setShowMainsDialog(true) },
+                                                onOpenMainsEval = { vm.setShowMainsEval(true) },
+                                                onSelectRajTopic = vm::refreshRajVisualInsight,
+                                                onRefreshRajVisual = vm::refreshRajVisualInsight,
                                                 onToggleAffairBookmark = vm::toggleAffairBookmark,
                                                 onNavigateTab = vm::selectTab,
                                                 onNavigateTool = vm::openTool,

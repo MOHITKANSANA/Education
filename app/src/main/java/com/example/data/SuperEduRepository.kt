@@ -25,10 +25,15 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     val omrTests: Flow<List<OmrTestEntity>> = dao.observeOmrTests()
     val publishedOmrTests: Flow<List<OmrTestEntity>> = dao.observePublishedOmrTests()
     val notifications: Flow<List<NotificationEntity>> = dao.observeNotifications()
+    val rajasthanSlides: Flow<List<RajasthanSlideEntity>> = dao.observeRajasthanSlides()
+    val mainsScorecards: Flow<List<MainsScorecardEntity>> = dao.observeMainsScorecards()
 
     suspend fun ensureSeeded() {
         if (dao.getAllBatchesOnce().isEmpty()) {
             seedAuthenticData()
+        }
+        if (dao.getRajasthanSlidesOnce().isEmpty()) {
+            dao.insertRajasthanSlides(RajasthanFactsSeed.all50Slides())
         }
         if (dao.getStatsOnce() == null) {
             dao.upsertStats(StudyStatEntity())
@@ -302,6 +307,55 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     }
 
     suspend fun deleteNotification(notification: NotificationEntity) = dao.deleteNotification(notification)
+
+    // Rajasthan 50-Fact Slides
+    suspend fun saveRajasthanSlide(slide: RajasthanSlideEntity): RajasthanSlideEntity {
+        return if (slide.id == 0L) {
+            val id = dao.insertRajasthanSlide(slide)
+            slide.copy(id = id)
+        } else {
+            dao.updateRajasthanSlide(slide)
+            slide
+        }
+    }
+
+    suspend fun upsertRajasthanSlideFromCloud(cloudId: String, incoming: RajasthanSlideEntity) {
+        val existing = dao.getRajasthanSlideByCloudId(cloudId)
+        if (existing != null) {
+            dao.updateRajasthanSlide(incoming.copy(id = existing.id, cloudId = cloudId))
+        } else {
+            dao.insertRajasthanSlide(incoming.copy(id = 0L, cloudId = cloudId))
+        }
+    }
+
+    suspend fun deleteRajasthanSlide(slide: RajasthanSlideEntity) = dao.deleteRajasthanSlide(slide)
+
+    suspend fun restoreDefault50Slides() {
+        dao.clearRajasthanSlides()
+        dao.insertRajasthanSlides(RajasthanFactsSeed.all50Slides())
+    }
+
+    // RAS Mains Red-Pen Scorecards
+    suspend fun saveScorecard(card: MainsScorecardEntity): MainsScorecardEntity {
+        return if (card.id == 0L) {
+            val id = dao.insertScorecard(card)
+            card.copy(id = id)
+        } else {
+            dao.updateScorecard(card)
+            card
+        }
+    }
+
+    suspend fun upsertScorecardFromCloud(cloudId: String, incoming: MainsScorecardEntity) {
+        val existing = dao.getScorecardByCloudId(cloudId)
+        if (existing != null) {
+            dao.updateScorecard(incoming.copy(id = existing.id, cloudId = cloudId))
+        } else {
+            dao.insertScorecard(incoming.copy(id = 0L, cloudId = cloudId))
+        }
+    }
+
+    suspend fun deleteScorecard(card: MainsScorecardEntity) = dao.deleteScorecard(card)
 
     // Vocab
     suspend fun toggleVocabMastered(id: Long, mastered: Boolean) {
