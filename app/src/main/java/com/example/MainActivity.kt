@@ -1,0 +1,310 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.configureAppCheck
+import com.example.ui.components.ConfettiOverlay
+import com.example.ui.components.FloatingDoubtFab
+import com.example.ui.components.FloatingPillBottomNav
+import com.example.ui.components.StatusToastBanner
+import com.example.ui.screens.*
+import com.example.ui.theme.SuperEduTheme
+import com.example.viewmodel.AppScreen
+import com.example.viewmodel.EXAM_CATALOG
+import com.example.viewmodel.MainTab
+import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
+        configureAppCheck(this, intent)
+
+        enableEdgeToEdge()
+
+        setContent {
+            val vm: MainViewModel = viewModel()
+            val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+
+            SuperEduTheme(themeMode = themeMode) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    SuperEduApp(vm = vm)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuperEduApp(vm: MainViewModel) {
+    val currentScreen by vm.currentScreen.collectAsStateWithLifecycle()
+    val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
+    val selectedExamId by vm.selectedExamId.collectAsStateWithLifecycle()
+    val toolDestination by vm.toolDestination.collectAsStateWithLifecycle()
+    val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+
+    val batches by vm.batches.collectAsStateWithLifecycle()
+    val lectures by vm.lectures.collectAsStateWithLifecycle()
+    val videoProgress by vm.videoProgress.collectAsStateWithLifecycle()
+    val currentAffairs by vm.currentAffairs.collectAsStateWithLifecycle()
+    val questions by vm.questions.collectAsStateWithLifecycle()
+    val notes by vm.notes.collectAsStateWithLifecycle()
+    val vocabCards by vm.vocabCards.collectAsStateWithLifecycle()
+    val chatMessages by vm.chatMessages.collectAsStateWithLifecycle()
+    val stats by vm.stats.collectAsStateWithLifecycle()
+    val customTrackItems by vm.customTrackItems.collectAsStateWithLifecycle()
+    val pdfLibrary by vm.pdfLibrary.collectAsStateWithLifecycle()
+
+    val pendingLecture by vm.pendingLectureForSelector.collectAsStateWithLifecycle()
+    val activeLecture by vm.activeLecture.collectAsStateWithLifecycle()
+    val activeEngine by vm.activePlayerEngine.collectAsStateWithLifecycle()
+
+    val showDoubtSheet by vm.showDoubtSheet.collectAsStateWithLifecycle()
+    val showSavedVault by vm.showSavedVault.collectAsStateWithLifecycle()
+    val showAdminPanel by vm.showAdminPanel.collectAsStateWithLifecycle()
+    val showNotifications by vm.showNotificationsSheet.collectAsStateWithLifecycle()
+    val showMainsDialog by vm.showMainsDialog.collectAsStateWithLifecycle()
+    val omrOverride by vm.activeOmrOverride.collectAsStateWithLifecycle()
+    val launchOmrNow by vm.launchOmrImmediately.collectAsStateWithLifecycle()
+
+    val doubtState by vm.doubtState.collectAsStateWithLifecycle()
+    val aiQuizState by vm.aiQuizState.collectAsStateWithLifecycle()
+    val confettiBurstId by vm.confettiBurstId.collectAsStateWithLifecycle()
+    val statusToast by vm.statusToast.collectAsStateWithLifecycle()
+    val backupJson by vm.backupJsonPreview.collectAsStateWithLifecycle()
+
+    LaunchedEffect(statusToast) {
+        if (statusToast != null) {
+            delay(2400)
+            vm.clearToast()
+        }
+    }
+
+    val activeExam = remember(selectedExamId) {
+        EXAM_CATALOG.find { it.id == selectedExamId } ?: EXAM_CATALOG.first()
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // Primary Screen Router
+        when {
+            showAdminPanel -> {
+                AdminPanelScreen(
+                    batches = batches,
+                    lectures = lectures,
+                    currentAffairs = currentAffairs,
+                    questions = questions,
+                    pdfCount = pdfLibrary.size,
+                    backupJson = backupJson,
+                    onBack = { vm.setShowAdminPanel(false) },
+                    onSaveBatch = vm::adminSaveBatch,
+                    onDeleteBatch = vm::adminDeleteBatch,
+                    onSaveLecture = { l -> vm.adminSaveLecture(l) },
+                    onDeleteLecture = vm::adminDeleteLecture,
+                    onAddAffair = vm::adminAddCurrentAffair,
+                    onDeleteAffair = vm::adminDeleteCurrentAffair,
+                    onAddQuestion = vm::adminAddQuestion,
+                    onDeleteQuestion = vm::adminDeleteQuestion,
+                    onRefreshBackup = vm::refreshBackupPreview,
+                    onGetExportJson = vm::getExportJson,
+                    onImportJson = vm::importBackupJson,
+                    onResetDemo = vm::resetDemoData
+                )
+            }
+            activeLecture != null -> {
+                val lec = activeLecture!!
+                VideoPlayerScreen(
+                    lecture = lec,
+                    engineMode = activeEngine,
+                    savedProgress = videoProgress.find { it.lectureId == lec.id },
+                    chatMessages = chatMessages.filter { it.lectureId == lec.id || it.lectureId == 1L },
+                    lectureNotes = notes.filter { it.lectureId == lec.id },
+                    onBack = vm::closeVideoPlayer,
+                    onSwitchEngine = vm::switchPlayerEngine,
+                    onToggleCompleted = { done -> vm.toggleLectureCompleted(lec, done) },
+                    onSavePosition = { pos, dur -> vm.saveVideoPosition(lec.id, pos, dur) },
+                    onSendChat = { msg, time -> vm.sendChat(lec.id, msg, time) },
+                    onSaveNote = { sec, txt -> vm.saveTimestampNote(lec.id, sec, txt) },
+                    onDeleteNote = vm::deleteNote
+                )
+            }
+            else -> {
+                AnimatedContent(
+                    targetState = currentScreen,
+                    transitionSpec = {
+                        (fadeIn(tween(300)) + slideInHorizontally { it / 6 }) togetherWith
+                            (fadeOut(tween(240)) + slideOutHorizontally { -it / 6 })
+                    },
+                    label = "rootScreenTransition"
+                ) { screen ->
+                    when (screen) {
+                        AppScreen.SPLASH -> SplashScreen(onFinished = vm::finishSplash)
+                        AppScreen.EXAM_CHOICE -> ExamChoiceScreen(
+                            initialSelectedId = selectedExamId,
+                            onContinue = vm::confirmExamSelection
+                        )
+                        AppScreen.MAIN -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            ) {
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                                    },
+                                    label = "tabTransition"
+                                ) { tab ->
+                                    when (tab) {
+                                        MainTab.HOME -> HomeDashboardScreen(
+                                            activeExam = activeExam,
+                                            stats = stats,
+                                            themeMode = themeMode,
+                                            liveLecture = lectures.firstOrNull { it.isLive } ?: lectures.firstOrNull(),
+                                            currentAffairs = currentAffairs,
+                                            onSwitchExam = vm::openExamChoice,
+                                            onCycleTheme = vm::cycleThemeMode,
+                                            onOpenNotifications = { vm.setShowNotifications(true) },
+                                            onOpenVault = { vm.setShowSavedVault(true) },
+                                            onOpenAdmin = { vm.setShowAdminPanel(true) },
+                                            onJoinLiveClass = vm::requestPlayLecture,
+                                            onOpenMainsDialog = { vm.setShowMainsDialog(true) },
+                                            onToggleAffairBookmark = vm::toggleAffairBookmark,
+                                            onNavigateTab = vm::selectTab,
+                                            onNavigateTool = vm::openTool,
+                                            onOpenOmr = vm::openOmrShortcut
+                                        )
+                                        MainTab.BATCHES -> BatchesScreen(
+                                            batches = batches,
+                                            lectures = lectures,
+                                            onSelectLecture = vm::requestPlayLecture
+                                        )
+                                        MainTab.TOOLS -> ToolsHubScreen(
+                                            destination = toolDestination,
+                                            vocabCards = vocabCards,
+                                            questions = questions,
+                                            customTrackItems = customTrackItems,
+                                            aiQuizState = aiQuizState,
+                                            onNavigate = vm::openTool,
+                                            onToggleVocabMastered = vm::toggleVocabMastered,
+                                            onToggleTrackItem = vm::toggleTrackItem,
+                                            onRewardXp = vm::rewardXp,
+                                            onTriggerConfetti = vm::triggerConfetti,
+                                            onGenerateAiTest = vm::generateAiTest,
+                                            onSaveAiQuestions = vm::saveAiQuestionsToBank,
+                                            onLaunchAiTest = vm::launchQuizWithQuestions
+                                        )
+                                        MainTab.LIBRARY -> LibraryScreen(
+                                            pdfs = pdfLibrary,
+                                            onDownloadPdf = vm::markPdfDownloaded
+                                        )
+                                        MainTab.TESTS -> TestsOmrScreen(
+                                            allQuestions = questions,
+                                            overrideQuestions = omrOverride,
+                                            autoOpenOmr = launchOmrNow,
+                                            onConsumeAutoOmr = vm::consumeOmrShortcut,
+                                            onClearOverride = vm::clearOmrOverride,
+                                            onToggleBookmark = vm::toggleQuestionBookmark,
+                                            onMarkMistake = vm::markQuestionMistake,
+                                            onRewardXp = vm::rewardXp,
+                                            onTriggerConfetti = vm::triggerConfetti
+                                        )
+                                    }
+                                }
+
+                                // Floating Bottom Navigation + Floating Doubt Button
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding(),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    FloatingDoubtFab(
+                                        onClick = { vm.setShowDoubtSheet(true) },
+                                        modifier = Modifier.padding(end = 16.dp, bottom = 4.dp)
+                                    )
+                                    FloatingPillBottomNav(
+                                        selectedTab = selectedTab,
+                                        onSelectTab = vm::selectTab
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Modals & Bottom Sheets
+        pendingLecture?.let { lec ->
+            MultiPlayerSelectorModal(
+                lecture = lec,
+                onSelectEngine = vm::startLectureWithEngine,
+                onDismiss = vm::dismissPlayerSelector
+            )
+        }
+
+        if (showDoubtSheet) {
+            DoubtEngineSheet(
+                uiState = doubtState,
+                onAsk = vm::askAiDoubt,
+                onReset = vm::resetDoubtState,
+                onDismiss = { vm.setShowDoubtSheet(false) }
+            )
+        }
+
+        if (showSavedVault) {
+            SavedVaultSheet(
+                savedAffairs = currentAffairs.filter { it.isBookmarked },
+                bookmarkedQuestions = questions.filter { it.isBookmarked },
+                mistakeQuestions = questions.filter { it.isMistake },
+                onDismiss = { vm.setShowSavedVault(false) }
+            )
+        }
+
+        if (showMainsDialog) {
+            DailyMainsDialog(
+                onSave = vm::saveMainsAnswer,
+                onDismiss = { vm.setShowMainsDialog(false) }
+            )
+        }
+
+        if (showNotifications) {
+            NotificationsSheet(onDismiss = { vm.setShowNotifications(false) })
+        }
+
+        // Global Toast Banner
+        StatusToastBanner(
+            message = statusToast,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(top = 12.dp)
+        )
+
+        // Global Confetti Burst Layer
+        ConfettiOverlay(burstId = confettiBurstId)
+    }
+}

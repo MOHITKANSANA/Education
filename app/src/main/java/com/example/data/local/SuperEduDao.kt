@@ -1,0 +1,211 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface SuperEduDao {
+
+    // Batches
+    @Query("SELECT * FROM batches ORDER BY id ASC")
+    fun observeBatches(): Flow<List<BatchEntity>>
+
+    @Query("SELECT * FROM batches ORDER BY id ASC")
+    suspend fun getAllBatchesOnce(): List<BatchEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBatch(batch: BatchEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBatches(batches: List<BatchEntity>)
+
+    @Update
+    suspend fun updateBatch(batch: BatchEntity)
+
+    @Delete
+    suspend fun deleteBatch(batch: BatchEntity)
+
+    @Query("DELETE FROM batches")
+    suspend fun clearBatches()
+
+    // Lectures
+    @Query("SELECT * FROM admin_lectures ORDER BY isLive DESC, id ASC")
+    fun observeLectures(): Flow<List<LectureEntity>>
+
+    @Query("SELECT * FROM admin_lectures ORDER BY id ASC")
+    suspend fun getAllLecturesOnce(): List<LectureEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLecture(lecture: LectureEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLectures(lectures: List<LectureEntity>)
+
+    @Update
+    suspend fun updateLecture(lecture: LectureEntity)
+
+    @Delete
+    suspend fun deleteLecture(lecture: LectureEntity)
+
+    @Query("UPDATE admin_lectures SET isCompleted = :completed WHERE id = :lectureId")
+    suspend fun setLectureCompleted(lectureId: Long, completed: Boolean)
+
+    @Query("DELETE FROM admin_lectures")
+    suspend fun clearLectures()
+
+    // Video Progress
+    @Query("SELECT * FROM video_progress")
+    fun observeAllProgress(): Flow<List<VideoProgressEntity>>
+
+    @Query("SELECT * FROM video_progress")
+    suspend fun getAllProgressOnce(): List<VideoProgressEntity>
+
+    @Query("SELECT * FROM video_progress WHERE lectureId = :lectureId LIMIT 1")
+    suspend fun getProgressForLecture(lectureId: Long): VideoProgressEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProgress(progress: VideoProgressEntity)
+
+    @Query("DELETE FROM video_progress")
+    suspend fun clearProgress()
+
+    // Current Affairs
+    @Query("SELECT * FROM current_affairs ORDER BY id DESC")
+    fun observeCurrentAffairs(): Flow<List<CurrentAffairEntity>>
+
+    @Query("SELECT * FROM current_affairs ORDER BY id DESC")
+    suspend fun getAllCurrentAffairsOnce(): List<CurrentAffairEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCurrentAffair(item: CurrentAffairEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCurrentAffairs(items: List<CurrentAffairEntity>)
+
+    @Query("UPDATE current_affairs SET isBookmarked = :bookmarked WHERE id = :id")
+    suspend fun setAffairBookmarked(id: Long, bookmarked: Boolean)
+
+    @Delete
+    suspend fun deleteCurrentAffair(item: CurrentAffairEntity)
+
+    @Query("DELETE FROM current_affairs")
+    suspend fun clearCurrentAffairs()
+
+    // Questions
+    @Query("SELECT * FROM questions ORDER BY id ASC")
+    fun observeQuestions(): Flow<List<QuestionEntity>>
+
+    @Query("SELECT * FROM questions ORDER BY id ASC")
+    suspend fun getAllQuestionsOnce(): List<QuestionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuestion(question: QuestionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuestions(questions: List<QuestionEntity>)
+
+    @Query("UPDATE questions SET isBookmarked = :bookmarked WHERE id = :id")
+    suspend fun setQuestionBookmarked(id: Long, bookmarked: Boolean)
+
+    @Query("UPDATE questions SET isMistake = :mistake WHERE id = :id")
+    suspend fun setQuestionMistake(id: Long, mistake: Boolean)
+
+    @Delete
+    suspend fun deleteQuestion(question: QuestionEntity)
+
+    @Query("DELETE FROM questions")
+    suspend fun clearQuestions()
+
+    // Notes
+    @Query("SELECT * FROM lecture_notes ORDER BY createdAt DESC")
+    fun observeAllNotes(): Flow<List<LectureNoteEntity>>
+
+    @Query("SELECT * FROM lecture_notes ORDER BY createdAt DESC")
+    suspend fun getAllNotesOnce(): List<LectureNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNote(note: LectureNoteEntity): Long
+
+    @Delete
+    suspend fun deleteNote(note: LectureNoteEntity)
+
+    @Query("DELETE FROM lecture_notes")
+    suspend fun clearNotes()
+
+    // Vocab
+    @Query("SELECT * FROM vocab_cards ORDER BY id ASC")
+    fun observeVocab(): Flow<List<VocabCardEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVocabList(items: List<VocabCardEntity>)
+
+    @Query("UPDATE vocab_cards SET isMastered = :mastered WHERE id = :id")
+    suspend fun setVocabMastered(id: Long, mastered: Boolean)
+
+    @Query("DELETE FROM vocab_cards")
+    suspend fun clearVocab()
+
+    // Chat
+    @Query("SELECT * FROM chat_messages ORDER BY id ASC")
+    fun observeChatMessages(): Flow<List<ChatMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChatMessage(msg: ChatMessageEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChatMessages(msgs: List<ChatMessageEntity>)
+
+    @Query("DELETE FROM chat_messages")
+    suspend fun clearChat()
+
+    // Study Stats
+    @Query("SELECT * FROM study_stats WHERE id = 1 LIMIT 1")
+    fun observeStats(): Flow<StudyStatEntity?>
+
+    @Query("SELECT * FROM study_stats WHERE id = 1 LIMIT 1")
+    suspend fun getStatsOnce(): StudyStatEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStats(stat: StudyStatEntity)
+
+    // Mains Answers
+    @Query("SELECT * FROM mains_answers ORDER BY savedAt DESC")
+    fun observeMainsAnswers(): Flow<List<MainsAnswerEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMainsAnswer(answer: MainsAnswerEntity): Long
+
+    @Query("DELETE FROM mains_answers")
+    suspend fun clearMainsAnswers()
+
+    // Custom Track
+    @Query("SELECT * FROM custom_track_items ORDER BY id ASC")
+    fun observeCustomTrack(): Flow<List<CustomTrackItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomTrackItems(items: List<CustomTrackItemEntity>)
+
+    @Query("UPDATE custom_track_items SET isSelected = :selected WHERE id = :id")
+    suspend fun setTrackItemSelected(id: Long, selected: Boolean)
+
+    @Query("DELETE FROM custom_track_items")
+    suspend fun clearCustomTrack()
+
+    // PDF Library
+    @Query("SELECT * FROM pdf_library ORDER BY id ASC")
+    fun observePdfLibrary(): Flow<List<PdfResourceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPdfResources(items: List<PdfResourceEntity>)
+
+    @Query("UPDATE pdf_library SET isDownloaded = :downloaded WHERE id = :id")
+    suspend fun setPdfDownloaded(id: Long, downloaded: Boolean)
+
+    @Query("DELETE FROM pdf_library")
+    suspend fun clearPdfLibrary()
+}

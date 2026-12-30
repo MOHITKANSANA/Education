@@ -1,0 +1,6 @@
+{
+  "name": "SuperEdu PRO MAX",
+  "description": "All-in-one exam prep super app for RPSC RAS, NCERT Class 8-12, Sainik School, SSC, Railways, and State Exams with custom speed video player, OMR simulator, Speed Maths, AI Doubt Engine, and Admin CMS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

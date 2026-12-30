@@ -1,0 +1,838 @@
+package com.example.ui.screens
+
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.CustomTrackItemEntity
+import com.example.data.local.QuestionEntity
+import com.example.data.local.VocabCardEntity
+import com.example.ui.components.GlassCard
+import com.example.ui.components.ShimmerBox
+import com.example.ui.components.bounceClick
+import com.example.ui.theme.*
+import com.example.viewmodel.AiQuizUiState
+import com.example.viewmodel.ToolDestination
+import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+@Composable
+fun ToolsHubScreen(
+    destination: ToolDestination,
+    vocabCards: List<VocabCardEntity>,
+    questions: List<QuestionEntity>,
+    customTrackItems: List<CustomTrackItemEntity>,
+    aiQuizState: AiQuizUiState,
+    onNavigate: (ToolDestination) -> Unit,
+    onToggleVocabMastered: (VocabCardEntity) -> Unit,
+    onToggleTrackItem: (CustomTrackItemEntity) -> Unit,
+    onRewardXp: (Int, Int) -> Unit,
+    onTriggerConfetti: () -> Unit,
+    onGenerateAiTest: (String, String, Int, String) -> Unit,
+    onSaveAiQuestions: (List<QuestionEntity>) -> Unit,
+    onLaunchAiTest: (List<QuestionEntity>, Boolean) -> Unit
+) {
+    if (destination != ToolDestination.HUB) {
+        BackHandler { onNavigate(ToolDestination.HUB) }
+    }
+
+    when (destination) {
+        ToolDestination.HUB -> ToolsMenuGrid(onNavigate = onNavigate)
+        ToolDestination.SPEED_MATHS -> SpeedMathsWorkoutScreen(
+            onBack = { onNavigate(ToolDestination.HUB) },
+            onFinished = { xp -> onRewardXp(xp, 10); onTriggerConfetti() }
+        )
+        ToolDestination.VOCAB -> VocabBoosterScreen(
+            cards = vocabCards,
+            onBack = { onNavigate(ToolDestination.HUB) },
+            onToggleMastered = onToggleVocabMastered
+        )
+        ToolDestination.CHALLENGER -> ChallengerDrillScreen(
+            questions = questions,
+            onBack = { onNavigate(ToolDestination.HUB) },
+            onWin = { onRewardXp(60, 8); onTriggerConfetti() }
+        )
+        ToolDestination.RANK_CALC -> RankCalculatorScreen(onBack = { onNavigate(ToolDestination.HUB) })
+        ToolDestination.COURSE_BUILDER -> CustomCourseBuilderScreen(
+            items = customTrackItems,
+            onBack = { onNavigate(ToolDestination.HUB) },
+            onToggleItem = onToggleTrackItem
+        )
+        ToolDestination.AI_TEST_GEN -> AiTestGeneratorScreen(
+            uiState = aiQuizState,
+            onBack = { onNavigate(ToolDestination.HUB) },
+            onGenerate = onGenerateAiTest,
+            onSaveToBank = onSaveAiQuestions,
+            onLaunchQuiz = onLaunchAiTest
+        )
+    }
+}
+
+@Composable
+private fun ToolsMenuGrid(onNavigate: (ToolDestination) -> Unit) {
+    val ext = LocalSuperEduColors.current
+    val cards = listOf(
+        Triple(ToolDestination.SPEED_MATHS, "Speed Maths Workout" to "Configure +, −, ×, x², x³, √ • Live Combo Timer", listOf(SaffronGold, AmberFire) to Icons.Filled.Bolt),
+        Triple(ToolDestination.VOCAB, "PYQ Vocab Booster" to "3D Flashcards • Hindi Meaning • Audio Speak", listOf(ElectricCyan, RoyalBlue) to Icons.Filled.RecordVoiceOver),
+        Triple(ToolDestination.CHALLENGER, "Challenger Drill (1v1)" to "Radar Matchmaking • Live Split Scoreboard", listOf(GradientRose, CyberViolet) to Icons.Filled.SportsEsports),
+        Triple(ToolDestination.RANK_CALC, "Rank Calculator" to "Scan URL / Score • Category Expected Rank Graph", listOf(RoyalBlueLight, RoyalBlue) to Icons.Filled.BarChart),
+        Triple(ToolDestination.COURSE_BUILDER, "Custom Course Builder" to "Pick Chapters & Favorite Teachers", listOf(TealGlow, EmeraldDark) to Icons.Filled.Extension),
+        Triple(ToolDestination.AI_TEST_GEN, "AI Test Generator" to "Powered by Gemini • Instant Quiz / OMR", listOf(CyberViolet, MagentaPulse) to Icons.Filled.AutoAwesome)
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Smart Tools Hub", style = MaterialTheme.typography.headlineMedium)
+                Text("VidyaGram Power Suite • Interactive Daily Drills & AI Utilities", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+            }
+        }
+        items(cards) { (dest, textPair, stylePair) ->
+            val (title, subtitle) = textPair
+            val (gradient, icon) = stylePair
+            Surface(
+                modifier = Modifier.fillMaxWidth().bounceClick { onNavigate(dest) }.testTag("tool_${dest.name.lowercase()}"),
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(Brush.horizontalGradient(gradient)).padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolTopBar(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.testTag("tool_back_btn")) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Tools")
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+// 1. SPEED MATHS WORKOUT
+@Composable
+private fun SpeedMathsWorkoutScreen(onBack: () -> Unit, onFinished: (Int) -> Unit) {
+    val allOps = listOf("+", "−", "×", "x²", "x³", "√")
+    var selectedOps by remember { mutableStateOf(setOf("+", "−", "×", "x²")) }
+    var difficulty by remember { mutableStateOf("Pro") }
+    var durationSec by remember { mutableIntStateOf(60) }
+    var phase by remember { mutableStateOf("config") } // config, playing, done
+
+    var timeLeft by remember { mutableIntStateOf(60) }
+    var score by remember { mutableIntStateOf(0) }
+    var attempts by remember { mutableIntStateOf(0) }
+    var combo by remember { mutableIntStateOf(0) }
+    var questionText by remember { mutableStateOf("") }
+    var answerVal by remember { mutableIntStateOf(0) }
+    var options by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var flashFeedback by remember { mutableStateOf<Boolean?>(null) }
+
+    fun nextQuestion() {
+        val op = selectedOps.randomOrNull() ?: "+"
+        val maxN = when (difficulty) { "Easy" -> 12; "Pro" -> 25; else -> 40 }
+        val rng = Random.Default
+        val (prompt, ans) = when (op) {
+            "+" -> { val a = rng.nextInt(5, maxN * 2); val b = rng.nextInt(5, maxN * 2); "$a + $b = ?" to (a + b) }
+            "−" -> { val a = rng.nextInt(maxN, maxN * 3); val b = rng.nextInt(3, maxN); "$a − $b = ?" to (a - b) }
+            "×" -> { val a = rng.nextInt(3, maxN / 2 + 4); val b = rng.nextInt(3, 14); "$a × $b = ?" to (a * b) }
+            "x²" -> { val a = rng.nextInt(4, if (difficulty == "Easy") 15 else 26); "${a}² = ?" to (a * a) }
+            "x³" -> { val a = rng.nextInt(2, 11); "${a}³ = ?" to (a * a * a) }
+            else -> { val r = rng.nextInt(4, if (difficulty == "Easy") 16 else 25); "√${r * r} = ?" to r }
+        }
+        val opts = mutableSetOf(ans)
+        while (opts.size < 4) {
+            val offset = rng.nextInt(-10, 11)
+            if (offset != 0 && ans + offset > 0) opts.add(ans + offset)
+        }
+        questionText = prompt
+        answerVal = ans
+        options = opts.shuffled()
+    }
+
+    LaunchedEffect(phase) {
+        if (phase == "playing") {
+            timeLeft = durationSec
+            score = 0; attempts = 0; combo = 0
+            nextQuestion()
+            while (timeLeft > 0 && phase == "playing") {
+                delay(1000)
+                timeLeft -= 1
+            }
+            if (phase == "playing") {
+                phase = "done"
+                onFinished((score * 5).coerceAtLeast(15))
+            }
+        }
+    }
+
+    LaunchedEffect(flashFeedback) {
+        if (flashFeedback != null) {
+            delay(280)
+            flashFeedback = null
+        }
+    }
+
+    val ext = LocalSuperEduColors.current
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
+        ToolTopBar("⚡ Speed Maths Workout", onBack)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        when (phase) {
+            "config" -> {
+                GlassCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("Select Operations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            allOps.forEach { op ->
+                                val active = op in selectedOps
+                                FilterChip(
+                                    selected = active,
+                                    onClick = {
+                                        selectedOps = if (active && selectedOps.size > 1) selectedOps - op else selectedOps + op
+                                    },
+                                    label = { Text(op, fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Text("Difficulty", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Easy", "Pro", "Legend").forEach { d ->
+                                FilterChip(selected = difficulty == d, onClick = { difficulty = d }, label = { Text(d) })
+                            }
+                        }
+                        Text("Timer", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30, 60, 120).forEach { t ->
+                                FilterChip(selected = durationSec == t, onClick = { durationSec = t }, label = { Text("${t}s") })
+                            }
+                        }
+                        Button(
+                            onClick = { phase = "playing" },
+                            modifier = Modifier.fillMaxWidth().height(54.dp).testTag("start_speed_maths_btn"),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200))
+                        ) {
+                            Icon(Icons.Filled.Bolt, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Start Workout", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
+            "playing" -> {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(50), color = RoseAlert.copy(alpha = 0.2f)) {
+                        Text("⏱ ${timeLeft}s", style = MaterialTheme.typography.titleSmall, color = RoseAlert, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = SaffronGold.copy(alpha = 0.2f)) {
+                        Text("🔥 x$combo", style = MaterialTheme.typography.titleSmall, color = SaffronGold, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.2f)) {
+                        Text("Score: $score", style = MaterialTheme.typography.titleSmall, color = EmeraldNeon, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                val cardBorder = when (flashFeedback) {
+                    true -> EmeraldNeon
+                    false -> RoseAlert
+                    null -> ext.glassBorder
+                }
+                GlassCard(cornerRadius = 26.dp, borderColor = cardBorder, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(questionText, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                options.chunked(2).forEach { pair ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { opt ->
+                            Button(
+                                onClick = {
+                                    attempts += 1
+                                    if (opt == answerVal) {
+                                        score += 1; combo += 1; flashFeedback = true
+                                    } else {
+                                        combo = 0; flashFeedback = false
+                                    }
+                                    nextQuestion()
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
+                                modifier = Modifier.weight(1f).height(64.dp)
+                            ) {
+                                Text("$opt", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(onClick = { phase = "done" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Finish Early") }
+            }
+            else -> {
+                val acc = if (attempts == 0) 0 else (score * 100 / attempts)
+                GlassCard(cornerRadius = 24.dp, borderColor = EmeraldNeon, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(54.dp))
+                        Text("Workout Complete!", style = MaterialTheme.typography.headlineMedium)
+                        Text("$score / $attempts Correct • $acc% Accuracy", style = MaterialTheme.typography.titleMedium, color = EmeraldNeon)
+                        Text("XP Awarded: +${(score * 5).coerceAtLeast(15)} XP", style = MaterialTheme.typography.labelLarge, color = WarmGold)
+                        Button(onClick = { phase = "config" }, shape = RoundedCornerShape(20.dp)) { Text("Play Again") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 2. PYQ VOCAB BOOSTER (3D FLIP + ANDROID TTS)
+@Composable
+private fun VocabBoosterScreen(
+    cards: List<VocabCardEntity>,
+    onBack: () -> Unit,
+    onToggleMastered: (VocabCardEntity) -> Unit
+) {
+    val context = LocalContext.current
+    var index by remember { mutableIntStateOf(0) }
+    var isFlipped by remember { mutableStateOf(false) }
+    var isSpeaking by remember { mutableStateOf(false) }
+
+    val tts = remember {
+        var instance: TextToSpeech? = null
+        instance = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                instance?.language = Locale.UK
+            }
+        }
+        instance
+    }
+    DisposableEffect(Unit) {
+        onDispose { tts.stop(); tts.shutdown() }
+    }
+
+    LaunchedEffect(isSpeaking) {
+        if (isSpeaking) {
+            delay(1300)
+            isSpeaking = false
+        }
+    }
+
+    val rotation by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "cardFlip"
+    )
+    val card = cards.getOrNull(index)
+    val eq = rememberInfiniteTransition(label = "vocabEq")
+    val bar by eq.animateFloat(0.25f, 1f, infiniteRepeatable(tween(300), RepeatMode.Reverse), label = "bar")
+    val ext = LocalSuperEduColors.current
+
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
+        ToolTopBar("📖 PYQ Vocab Booster", onBack)
+        if (card == null) {
+            Text("No vocab cards loaded.")
+            return
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Card ${index + 1} / ${cards.size}", style = MaterialTheme.typography.labelLarge, color = ElectricCyan)
+            Text("${cards.count { it.isMastered }} mastered", style = MaterialTheme.typography.labelLarge, color = EmeraldNeon)
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(310.dp)
+                .graphicsLayer { rotationY = rotation; cameraDistance = 12f * density }
+                .bounceClick { isFlipped = !isFlipped }
+                .testTag("vocab_flip_card")
+        ) {
+            if (rotation <= 90f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Brush.linearGradient(listOf(RoyalBlue, DeepIndigo, CyberViolet)))
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(shape = RoundedCornerShape(50), color = WarmGold) {
+                            Text(card.examTag, style = MaterialTheme.typography.labelSmall, color = Color(0xFF1F1200), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        }
+                        Text(card.word, style = MaterialTheme.typography.displayLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        Text("Tap card to flip for Hindi meaning & Synonyms", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f }
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0F172A))))
+                        .padding(22.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(card.hindiMeaning, fontFamily = DevanagariFontFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WarmGold)
+                        Text("Synonyms: ${card.synonyms}", style = MaterialTheme.typography.bodyMedium, color = EmeraldNeon)
+                        Text("Antonyms: ${card.antonyms}", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFDA4AF))
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                        Text("\"${card.exampleSentence}\"", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.92f))
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = {
+                    isSpeaking = true
+                    tts.speak(card.word, TextToSpeech.QUEUE_FLUSH, null, "vocab_${card.id}")
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF082F49)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.weight(1f).height(52.dp).testTag("vocab_pronounce_btn")
+            ) {
+                Icon(Icons.Filled.VolumeUp, contentDescription = "Pronounce Word")
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isSpeaking) "Playing..." else "Pronounce", fontWeight = FontWeight.Bold)
+            }
+            if (isSpeaking) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom, modifier = Modifier.height(26.dp)) {
+                    repeat(4) { i ->
+                        Box(modifier = Modifier.width(4.dp).height((8 + i * 4 * bar).dp).clip(CircleShape).background(SaffronGold))
+                    }
+                }
+            }
+            FilledTonalButton(
+                onClick = { onToggleMastered(card) },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.height(52.dp)
+            ) {
+                Icon(if (card.isMastered) Icons.Filled.CheckCircle else Icons.Filled.StarOutline, contentDescription = null, tint = EmeraldNeon)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (card.isMastered) "Mastered" else "Master")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            OutlinedButton(onClick = { isFlipped = false; index = (index - 1 + cards.size) % cards.size }, shape = RoundedCornerShape(16.dp)) {
+                Text("Previous")
+            }
+            Button(onClick = { isFlipped = false; index = (index + 1) % cards.size }, shape = RoundedCornerShape(16.dp)) {
+                Text("Next Word →")
+            }
+        }
+    }
+}
+
+// 3. CHALLENGER DRILL (1v1 RADAR BATTLE)
+@Composable
+private fun ChallengerDrillScreen(
+    questions: List<QuestionEntity>,
+    onBack: () -> Unit,
+    onWin: () -> Unit
+) {
+    var phase by remember { mutableStateOf("radar") } // radar, battle, result
+    var opponentName by remember { mutableStateOf("Aarav_RAS_Jaipur") }
+    var qIndex by remember { mutableIntStateOf(0) }
+    var myScore by remember { mutableIntStateOf(0) }
+    var oppScore by remember { mutableIntStateOf(0) }
+    val battleQs = remember(questions) { questions.shuffled().take(5) }
+    val radar = rememberInfiniteTransition(label = "radar")
+    val radiusFrac by radar.animateFloat(0.1f, 1f, infiniteRepeatable(tween(1500), RepeatMode.Restart), label = "rad")
+
+    LaunchedEffect(phase) {
+        if (phase == "radar") {
+            delay(1800)
+            opponentName = listOf("Kavya_Topper_Udaipur", "Rohan_SSC_CGL", "Aarav_RAS_Jaipur").random()
+            phase = "battle"
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
+        ToolTopBar("⚔️ Challenger Drill (1v1)", onBack)
+        when (phase) {
+            "radar" -> {
+                Box(modifier = Modifier.fillMaxWidth().height(340.dp), contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.size(220.dp)) {
+                        val maxR = size.minDimension / 2f
+                        drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.4f, style = Stroke(2.dp.toPx()))
+                        drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.7f, style = Stroke(2.dp.toPx()))
+                        drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR, style = Stroke(2.dp.toPx()))
+                        drawCircle(SaffronGold.copy(alpha = 1f - radiusFrac), maxR * radiusFrac, style = Stroke(4.dp.toPx()))
+                        drawCircle(EmeraldNeon, 10.dp.toPx(), Offset(center.x, center.y))
+                    }
+                    Column(modifier = Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Finding live opponent...", style = MaterialTheme.typography.titleMedium, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                        Text("Matching by RAS / SSC rating", style = MaterialTheme.typography.bodySmall, color = LocalSuperEduColors.current.subtleText)
+                    }
+                }
+            }
+            "battle" -> {
+                val q = battleQs.getOrNull(qIndex)
+                if (q == null) {
+                    phase = "result"
+                    return
+                }
+                // Live split scoreboard
+                GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("YOU: $myScore", style = MaterialTheme.typography.titleSmall, color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                            Text("Q ${qIndex + 1}/${battleQs.size}", style = MaterialTheme.typography.labelLarge)
+                            Text("$opponentName: $oppScore", style = MaterialTheme.typography.titleSmall, color = RoseAlert, fontWeight = FontWeight.ExtraBold)
+                        }
+                        val total = (myScore + oppScore).coerceAtLeast(1)
+                        Row(modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFF334155))) {
+                            Box(modifier = Modifier.fillMaxHeight().weight(myScore.toFloat().coerceAtLeast(0.5f) / total).background(EmeraldNeon))
+                            Box(modifier = Modifier.fillMaxHeight().weight(oppScore.toFloat().coerceAtLeast(0.5f) / total).background(RoseAlert))
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                GlassCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(q.questionText, fontFamily = DevanagariFontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        listOf(q.optionA, q.optionB, q.optionC, q.optionD).forEachIndexed { idx, opt ->
+                            OutlinedButton(
+                                onClick = {
+                                    if (idx == q.correctIndex) myScore += 20
+                                    if (Random.nextFloat() < 0.65f) oppScore += 20
+                                    if (qIndex + 1 < battleQs.size) qIndex += 1 else {
+                                        if (myScore >= oppScore) onWin()
+                                        phase = "result"
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                            ) {
+                                Text(opt, fontFamily = DevanagariFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Start)
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                val won = myScore >= oppScore
+                GlassCard(cornerRadius = 24.dp, borderColor = if (won) EmeraldNeon else RoseAlert, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(if (won) Icons.Filled.EmojiEvents else Icons.Filled.Refresh, contentDescription = null, tint = if (won) SaffronGold else RoseAlert, modifier = Modifier.size(56.dp))
+                        Text(if (won) "Victory! 🎉" else "Close Match!", style = MaterialTheme.typography.headlineMedium)
+                        Text("You $myScore vs $opponentName $oppScore", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = { myScore = 0; oppScore = 0; qIndex = 0; phase = "radar" }, shape = RoundedCornerShape(18.dp)) {
+                            Text("Rematch")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 4. RANK CALCULATOR
+@Composable
+private fun RankCalculatorScreen(onBack: () -> Unit) {
+    var sheetUrl by remember { mutableStateOf("https://rpsc.rajasthan.gov.in/response/ras2026_demo") }
+    var correctInput by remember { mutableStateOf("92") }
+    var wrongInput by remember { mutableStateOf("18") }
+    var scanning by remember { mutableStateOf(false) }
+    var showResult by remember { mutableStateOf(false) }
+    val ext = LocalSuperEduColors.current
+
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            delay(1300)
+            scanning = false
+            showResult = true
+        }
+    }
+
+    val correct = correctInput.toIntOrNull()?.coerceIn(0, 150) ?: 92
+    val wrong = wrongInput.toIntOrNull()?.coerceIn(0, 150) ?: 18
+    val negative = wrong * 0.33f
+    val totalScore = (correct * 1.33f - negative).coerceAtLeast(0f)
+    val accuracy = if (correct + wrong == 0) 0 else (correct * 100 / (correct + wrong))
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { ToolTopBar("📊 Rank Calculator", onBack) }
+        item {
+            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = sheetUrl,
+                        onValueChange = { sheetUrl = it },
+                        label = { Text("Response Sheet URL (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = correctInput, onValueChange = { correctInput = it }, label = { Text("Correct Qs") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = wrongInput, onValueChange = { wrongInput = it }, label = { Text("Wrong Qs") }, modifier = Modifier.weight(1f))
+                    }
+                    Button(
+                        onClick = { showResult = false; scanning = true },
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("scan_rank_btn"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(if (scanning) "Scanning Answer Key..." else "Calculate Expected Rank")
+                    }
+                }
+            }
+        }
+        if (scanning) {
+            item { ShimmerBox(modifier = Modifier.fillMaxWidth().height(120.dp)) }
+        }
+        if (showResult && !scanning) {
+            item {
+                GlassCard(cornerRadius = 22.dp, borderColor = EmeraldNeon.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            StatPill("Score", String.format("%.2f", totalScore), EmeraldNeon)
+                            StatPill("Negative", "-${String.format("%.2f", negative)}", RoseAlert)
+                            StatPill("Accuracy", "$accuracy%", ElectricCyan)
+                        }
+                        HorizontalDivider(color = ext.glassBorder)
+                        Text("Category-wise Expected Rank Band", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val ranks = listOf(
+                            Triple("GEN", 0.78f, "#${(1400 - totalScore * 6).toInt().coerceAtLeast(12)}"),
+                            Triple("OBC", 0.66f, "#${(980 - totalScore * 4.5f).toInt().coerceAtLeast(8)}"),
+                            Triple("EWS", 0.52f, "#${(640 - totalScore * 3.1f).toInt().coerceAtLeast(5)}"),
+                            Triple("SC/ST", 0.36f, "#${(390 - totalScore * 2f).toInt().coerceAtLeast(3)}")
+                        )
+                        ranks.forEach { (cat, frac, est) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cat, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text("Est. Rank $est", style = MaterialTheme.typography.labelLarge, color = WarmGold)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                                    color = if (cat == "GEN") RoyalBlueLight else if (cat == "OBC") EmeraldNeon else SaffronGold,
+                                    trackColor = ext.glassBorder
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatPill(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = LocalSuperEduColors.current.subtleText)
+    }
+}
+
+// 5. CUSTOM COURSE BUILDER
+@Composable
+private fun CustomCourseBuilderScreen(
+    items: List<CustomTrackItemEntity>,
+    onBack: () -> Unit,
+    onToggleItem: (CustomTrackItemEntity) -> Unit
+) {
+    val selectedCount = items.count { it.isSelected }
+    val ext = LocalSuperEduColors.current
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item { ToolTopBar("🧩 Custom Course Builder", onBack) }
+        item {
+            Box(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(TealGlow, RoyalBlue))).padding(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Your Personal Study Track", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("$selectedCount modules selected • Est. ${selectedCount * 6} hours to mastery", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
+                }
+            }
+        }
+        items(items, key = { it.id }) { item ->
+            GlassCard(
+                cornerRadius = 16.dp,
+                borderColor = if (item.isSelected) EmeraldNeon else ext.glassBorder,
+                onClick = { onToggleItem(item) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Checkbox(checked = item.isSelected, onCheckedChange = { onToggleItem(item) })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("${item.category} • ${item.teacherName}", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 6. REAL GEMINI AI TEST GENERATOR
+@Composable
+private fun AiTestGeneratorScreen(
+    uiState: AiQuizUiState,
+    onBack: () -> Unit,
+    onGenerate: (String, String, Int, String) -> Unit,
+    onSaveToBank: (List<QuestionEntity>) -> Unit,
+    onLaunchQuiz: (List<QuestionEntity>, Boolean) -> Unit
+) {
+    var topic by remember { mutableStateOf("Rajasthan 41 Districts & Aravalli") }
+    var examTag by remember { mutableStateOf("RPSC RAS") }
+    var difficulty by remember { mutableStateOf("Moderate") }
+    var count by remember { mutableIntStateOf(5) }
+    val ext = LocalSuperEduColors.current
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { ToolTopBar("🤖 AI Test Generator", onBack) }
+        item {
+            GlassCard(cornerRadius = 22.dp, borderColor = CyberViolet.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Generate Custom MCQs with Gemini AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                    OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("Chapter / Topic") }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("RPSC RAS", "Class 8 NCERT", "Sainik", "SSC CGL").forEach { e ->
+                            FilterChip(selected = examTag == e, onClick = { examTag = e }, label = { Text(e, fontSize = 11.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("Easy", "Moderate", "Tough").forEach { d ->
+                            FilterChip(selected = difficulty == d, onClick = { difficulty = d }, label = { Text(d) })
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text("${count} Qs", fontWeight = FontWeight.Bold, color = WarmGold)
+                    }
+                    Slider(value = count.toFloat(), onValueChange = { count = it.toInt() }, valueRange = 3f..8f, steps = 4)
+                    Button(
+                        onClick = { onGenerate(topic, examTag, count, difficulty) },
+                        enabled = uiState !is AiQuizUiState.Loading,
+                        colors = ButtonDefaults.buttonColors(containerColor = CyberViolet),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("generate_ai_test_btn")
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (uiState is AiQuizUiState.Loading) "Generating..." else "Generate Smart Test")
+                    }
+                }
+            }
+        }
+
+        when (uiState) {
+            AiQuizUiState.Idle -> {}
+            AiQuizUiState.Loading -> {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(3) { ShimmerBox(modifier = Modifier.fillMaxWidth().height(84.dp)) }
+                    }
+                }
+            }
+            is AiQuizUiState.Error -> {
+                item {
+                    GlassCard(cornerRadius = 18.dp, borderColor = RoseAlert, modifier = Modifier.fillMaxWidth()) {
+                        Text(uiState.message, color = RoseAlert, modifier = Modifier.padding(16.dp))
+                    }
+                }
+            }
+            is AiQuizUiState.Success -> {
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onLaunchQuiz(uiState.questions, true) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16))) {
+                            Text("Open in OMR", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(onClick = { onSaveToBank(uiState.questions) }, modifier = Modifier.weight(1f)) {
+                            Text("Save to Bank")
+                        }
+                    }
+                }
+                items(uiState.questions) { q ->
+                    GlassCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(q.questionText, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("A) ${q.optionA}  •  B) ${q.optionB}", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                            Text("C) ${q.optionC}  •  D) ${q.optionD}", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                            Text("Answer: ${listOf("A", "B", "C", "D")[q.correctIndex]} — ${q.explanation}", fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = EmeraldNeon)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

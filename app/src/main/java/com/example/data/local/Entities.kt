@@ -1,0 +1,142 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "batches")
+data class BatchEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val targetExam: String,
+    val teacherName: String,
+    val bannerColorHex: String = "#2563EB",
+    val bannerSecondaryHex: String = "#1E1B4B",
+    val description: String,
+    val isKhazana: Boolean = false
+)
+
+@Entity(tableName = "admin_lectures")
+data class LectureEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val batchId: Long,
+    val chapterName: String,
+    val title: String,
+    val teacherName: String,
+    val videoUrl: String,
+    val youtubeId: String,
+    val pdfTitle: String,
+    val pdfUrl: String,
+    val defaultSpeed: Float = 1.0f,
+    val durationSec: Int = 2700,
+    val isLive: Boolean = false,
+    val liveViewers: Int = 0,
+    val isCompleted: Boolean = false
+)
+
+@Entity(tableName = "video_progress")
+data class VideoProgressEntity(
+    @PrimaryKey val lectureId: Long,
+    val lastPositionSec: Int = 0,
+    val totalDurationSec: Int = 2700,
+    val isCompleted: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "current_affairs")
+data class CurrentAffairEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val headline: String,
+    val date: String,
+    val category: String, // "Rajasthan" or "National"
+    val summary: String,
+    val tag: String = "RAS Pre/Mains",
+    val isBookmarked: Boolean = false
+)
+
+@Entity(tableName = "questions")
+data class QuestionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val subjectTag: String,
+    val examTag: String,
+    val category: String, // "DPP", "Chapter", "Sectional", "PYQ", "OMR", "AI"
+    val questionText: String,
+    val optionA: String,
+    val optionB: String,
+    val optionC: String,
+    val optionD: String,
+    val correctIndex: Int, // 0..3
+    val explanation: String,
+    val isBookmarked: Boolean = false,
+    val isMistake: Boolean = false
+)
+
+@Entity(tableName = "lecture_notes")
+data class LectureNoteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val lectureId: Long,
+    val timestampSec: Int,
+    val content: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "vocab_cards")
+data class VocabCardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val word: String,
+    val examTag: String,
+    val hindiMeaning: String,
+    val synonyms: String,
+    val antonyms: String,
+    val exampleSentence: String,
+    val isMastered: Boolean = false
+)
+
+@Entity(tableName = "chat_messages")
+data class ChatMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val lectureId: Long,
+    val senderName: String,
+    val isTeacher: Boolean,
+    val message: String,
+    val timestampLabel: String
+)
+
+@Entity(tableName = "study_stats")
+data class StudyStatEntity(
+    @PrimaryKey val id: Int = 1,
+    val streakDays: Int = 1,
+    val todayMinutes: Int = 65,
+    val dailyGoalMinutes: Int = 180,
+    val xpPoints: Int = 120,
+    val selectedExamId: String = ""
+)
+
+@Entity(tableName = "mains_answers")
+data class MainsAnswerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val questionPrompt: String,
+    val userAnswer: String,
+    val modelAnswer: String,
+    val savedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "custom_track_items")
+data class CustomTrackItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val category: String,
+    val teacherName: String,
+    val isSelected: Boolean = false
+)
+
+@Entity(tableName = "pdf_library")
+data class PdfResourceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val subject: String,
+    val examTag: String,
+    val pages: Int,
+    val isDownloaded: Boolean = false,
+    val isAudioAvailable: Boolean = false,
+    val summaryText: String
+)
