@@ -1,6 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -11,31 +20,39 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.GoogleSignInButton
 import com.example.core.attemptAutoSignIn
 import com.example.ui.components.GlassCard
 import com.example.ui.theme.*
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun AuthSignUpScreen(
+    firebaseReady: Boolean = true,
     onAuthSuccess: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -45,11 +62,30 @@ fun AuthSignUpScreen(
 
     val ext = LocalSuperEduColors.current
     val isInspection = LocalInspectionMode.current
-    val previewCrest = if (isInspection) painterResource(R.drawable.ic_super_ras_crest) else null
+
+    val infinite = rememberInfiniteTransition(label = "authLogo")
+    val ringAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(22000, easing = LinearEasing), RepeatMode.Restart),
+        label = "authRing"
+    )
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "authPulse"
+    )
+    val shimmerX by infinite.animateFloat(
+        initialValue = -160f,
+        targetValue = 320f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "authShimmer"
+    )
 
     // Silent auto sign-in for returning authorized Google accounts
-    LaunchedEffect(Unit) {
-        if (!isInspection) {
+    LaunchedEffect(firebaseReady) {
+        if (!isInspection && firebaseReady) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -65,7 +101,7 @@ fun AuthSignUpScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    if (ext.isDark) listOf(Color(0xFF070B19), DeepIndigo, ObsidianCanvas)
+                    if (ext.isDark) listOf(Color(0xFF14071B), DeepIndigo, ObsidianCanvas)
                     else listOf(Color(0xFFE0E7FF), SoftIceCanvas, SoftIceCanvas)
                 )
             )
@@ -81,29 +117,89 @@ fun AuthSignUpScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            // Animated Royal Crest Emblem
             Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .border(2.dp, Brush.linearGradient(listOf(SaffronGold, ElectricCyan)), RoundedCornerShape(26.dp))
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(146.dp)
             ) {
-                AsyncImage(
-                    model = R.drawable.ic_super_ras_crest,
-                    contentDescription = "SUPER RAS RAJASTHAN Logo",
-                    placeholder = previewCrest,
-                    error = previewCrest,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                Canvas(
+                    modifier = Modifier
+                        .size(142.dp)
+                        .rotate(ringAngle)
+                ) {
+                    val r = size.minDimension / 2f - 4.dp.toPx()
+                    drawCircle(
+                        brush = Brush.sweepGradient(listOf(WarmGold, SaffronGold, ElectricCyan, MagentaPulse, WarmGold)),
+                        radius = r,
+                        style = Stroke(width = 1.6.dp.toPx()),
+                        alpha = 0.55f
+                    )
+                    for (i in 0 until 12) {
+                        val a = Math.toRadians((i * 30).toDouble())
+                        val px = center.x + (r * cos(a)).toFloat()
+                        val py = center.y + (r * sin(a)).toFloat()
+                        drawCircle(
+                            color = if (i % 2 == 0) WarmGold else ElectricCyan,
+                            radius = 2.6.dp.toPx(),
+                            center = Offset(px, py)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(116.dp)
+                        .scale(glowPulse)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(SaffronGold.copy(alpha = 0.42f), Color.Transparent)
+                            )
+                        )
                 )
+                Box(
+                    modifier = Modifier
+                        .size(106.dp)
+                        .clip(CircleShape)
+                        .border(
+                            2.5.dp,
+                            Brush.linearGradient(listOf(WarmGold, SaffronGold, ElectricCyan)),
+                            CircleShape
+                        )
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_super_ras_crest),
+                        contentDescription = "SUPER RAS RAJASTHAN Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        WarmGold.copy(alpha = 0.34f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(shimmerX, 0f),
+                                    end = Offset(shimmerX + 70f, 130f)
+                                )
+                            )
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "SUPER RAS RAJASTHAN",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground,
+                style = TextStyle(
+                    brush = Brush.horizontalGradient(listOf(WarmGold, Color.White, SaffronGold)),
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.2.sp
+                ),
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -116,10 +212,18 @@ fun AuthSignUpScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val statusColor = if (firebaseReady) EmeraldNeon else SaffronGold
+            val statusIcon = if (firebaseReady) Icons.Filled.CloudDone else Icons.Filled.WarningAmber
+            val statusLabel = if (firebaseReady) {
+                "Firebase Cloud Sync • Gemini AI Connected"
+            } else {
+                "Firebase Config Missing in This APK Build"
+            }
+
             Surface(
                 shape = RoundedCornerShape(50),
-                color = EmeraldNeon.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, EmeraldNeon.copy(alpha = 0.5f))
+                color = statusColor.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -127,21 +231,21 @@ fun AuthSignUpScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        Icons.Filled.CloudDone,
+                        statusIcon,
                         contentDescription = null,
-                        tint = EmeraldNeon,
+                        tint = statusColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Firebase Cloud Sync • Gemini AI Connected",
+                        text = statusLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldNeon,
+                        color = statusColor,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             GlassCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -168,6 +272,24 @@ fun AuthSignUpScreen(
                             color = ext.subtleText,
                             textAlign = TextAlign.Center
                         )
+                    }
+
+                    if (!firebaseReady) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = SaffronGold.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "इस APK में app/google-services.json नहीं है। Google Sign-In और Cloud Sync चालू करने के लिए GitHub पर app/google-services.json या GOOGLE_SERVICES_JSON Secret जोड़कर APK फिर से बिल्ड करें।",
+                                fontFamily = DevanagariFontFamily,
+                                fontSize = 12.sp,
+                                color = WarmGold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
 
                     GoogleSignInButton(

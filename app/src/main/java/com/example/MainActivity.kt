@@ -69,6 +69,7 @@ import com.example.viewmodel.MainTab
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -80,7 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
+        runCatching { configureAppCheck(this, intent) }
 
         enableEdgeToEdge()
 
@@ -100,15 +101,32 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppNavigationRoot(themePrefs: ThemePreferences) {
+    val context = LocalContext.current
+    val firebaseReady = remember(context) {
+        runCatching {
+            FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+        }.getOrDefault(false)
+    }
     var splashDone by remember { mutableStateOf(false) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember(firebaseReady) {
+        mutableStateOf(
+            if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            val authInstance = runCatching { Firebase.auth }.getOrNull()
+            runCatching { authInstance?.addAuthStateListener(listener) }
+            onDispose {
+                runCatching { authInstance?.removeAuthStateListener(listener) }
+            }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     when {
@@ -118,8 +136,11 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
         currentUser == null -> {
             // Unauthenticated: NO feature ViewModels or Firestore listeners are composed here
             AuthSignUpScreen(
+                firebaseReady = firebaseReady,
                 onAuthSuccess = {
-                    currentUser = Firebase.auth.currentUser
+                    if (firebaseReady) {
+                        currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                    }
                 }
             )
         }
