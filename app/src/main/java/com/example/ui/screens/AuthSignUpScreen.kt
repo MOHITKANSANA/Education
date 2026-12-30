@@ -204,8 +204,8 @@ fun AuthSignUpScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "RPSC RAS • Sainik • RMS • RIMC • JNV • Class 8–12",
-                style = MaterialTheme.typography.labelLarge,
+                text = "RPSC RAS • Sainik • RMS • RIMC • JNV • Class\u00A08–12",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
                 color = SaffronGold,
                 textAlign = TextAlign.Center
             )
@@ -302,7 +302,7 @@ fun AuthSignUpScreen(
                         },
                     )
 
-                    if (errorMsg != null) {
+                    if (errorMsg != null && firebaseReady) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = RoseAlert.copy(alpha = 0.14f),

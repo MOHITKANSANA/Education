@@ -72,11 +72,19 @@ jobs:
             echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Restored app/google-services.json from GitHub Secret."
           fi
+          if [ ! -f "app/google-services.json" ]; then
+            CANDIDATE=$(find . -maxdepth 2 -name "google-services*.json" -not -path "./app/build/*" -not -path "./.git/*" | sort | head -n 1 || true)
+            if [ -n "$CANDIDATE" ]; then
+              cp "$CANDIDATE" app/google-services.json
+              echo "Copied $CANDIDATE to app/google-services.json"
+            fi
+          fi
           if [ -f "app/google-services.json" ]; then
-            echo "app/google-services.json found:"
+            echo "app/google-services.json ready:"
             ls -lh app/google-services.json
+            grep -E '"project_id"|"package_name"' app/google-services.json | head -n 4 || true
           else
-            echo "::warning::app/google-services.json is missing! Upload it to app/google-services.json or add GOOGLE_SERVICES_JSON secret for Firebase/Google Sign-In to work in the built APK."
+            echo "::warning::app/google-services.json is missing! Upload google-services.json to app/google-services.json (or repo root) or add GOOGLE_SERVICES_JSON secret for Firebase/Google Sign-In."
           fi
 
       - name: Build Debug APK
