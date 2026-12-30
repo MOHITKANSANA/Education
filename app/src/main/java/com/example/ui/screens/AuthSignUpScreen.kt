@@ -7,14 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,31 +19,46 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.GoogleSignInButton
+import com.example.core.attemptAutoSignIn
 import com.example.ui.components.GlassCard
-import com.example.ui.components.bounceClick
 import com.example.ui.theme.*
 
 @Composable
 fun AuthSignUpScreen(
-    onSignUpSubmit: (name: String, mobile: String) -> Unit
+    onAuthSuccess: () -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var mobile by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val ext = LocalSuperEduColors.current
-    val previewCrest = if (LocalInspectionMode.current) painterResource(R.drawable.ic_superedu_crest) else null
-    val isFormValid = name.trim().length >= 2 && mobile.length == 10
+    val isInspection = LocalInspectionMode.current
+    val previewCrest = if (isInspection) painterResource(R.drawable.ic_superedu_crest) else null
+
+    // Silent auto sign-in for returning authorized Google accounts
+    LaunchedEffect(Unit) {
+        if (!isInspection) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope,
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -72,9 +83,9 @@ fun AuthSignUpScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(2.dp, Brush.linearGradient(listOf(SaffronGold, ElectricCyan)), RoundedCornerShape(24.dp))
+                    .size(96.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .border(2.dp, Brush.linearGradient(listOf(SaffronGold, ElectricCyan)), RoundedCornerShape(26.dp))
             ) {
                 AsyncImage(
                     model = R.drawable.ic_superedu_crest,
@@ -115,9 +126,14 @@ fun AuthSignUpScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Filled.CloudOff, contentDescription = null, tint = EmeraldNeon, modifier = Modifier.size(15.dp))
+                    Icon(
+                        Icons.Filled.CloudDone,
+                        contentDescription = null,
+                        tint = EmeraldNeon,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
-                        text = "Local DB Login • Firebase sync coming later",
+                        text = "Firebase Cloud Sync • Gemini AI Connected",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldNeon,
                         fontWeight = FontWeight.Bold
@@ -125,116 +141,90 @@ fun AuthSignUpScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
             GlassCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            text = "अपना अकाउंट बनाएं / लॉगिन करें",
+                            text = "अपने Google अकाउंट से जुड़ें",
                             fontFamily = DevanagariFontFamily,
-                            fontSize = 18.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "बस अपना नाम और 10 अंकों का मोबाइल नंबर डालें — OTP की ज़रूरत नहीं।",
+                            text = "आपके नोट्स, XP स्ट्रीक, वीडियो प्रोग्रेस और बुकमार्क Firebase Cloud में सुरक्षित सिंक रहेंगे।",
                             fontFamily = DevanagariFontFamily,
-                            fontSize = 12.sp,
-                            color = ext.subtleText
+                            fontSize = 13.sp,
+                            color = ext.subtleText,
+                            textAlign = TextAlign.Center
                         )
                     }
 
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = {
-                            name = it
+                    GoogleSignInButton(
+                        onAuthSuccess = {
                             errorMsg = null
+                            onAuthSuccess()
                         },
-                        label = { Text("पूरा नाम (Full Name)") },
-                        placeholder = { Text("e.g., Mohit Kansana") },
-                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = "Name", tint = ElectricCyan) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("auth_name_input")
-                    )
-
-                    OutlinedTextField(
-                        value = mobile,
-                        onValueChange = { input ->
-                            val digits = input.filter { it.isDigit() }.take(10)
-                            mobile = digits
-                            errorMsg = null
+                        onAuthError = { msg ->
+                            errorMsg = msg
                         },
-                        label = { Text("मोबाइल नंबर (Mobile Number)") },
-                        placeholder = { Text("10-digit mobile number") },
-                        leadingIcon = { Icon(Icons.Filled.PhoneAndroid, contentDescription = "Mobile", tint = SaffronGold) },
-                        prefix = { Text("+91 ", fontWeight = FontWeight.Bold) },
-                        supportingText = {
-                            Text("${mobile.length}/10 digits • Saved securely on device")
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("auth_mobile_input")
                     )
 
                     if (errorMsg != null) {
-                        Text(
-                            text = errorMsg.orEmpty(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = RoseAlert
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = RoseAlert.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, RoseAlert.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorMsg.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoseAlert,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                if (isFormValid) Brush.horizontalGradient(listOf(SaffronGold, AmberFire))
-                                else Brush.horizontalGradient(listOf(Color(0xFF475569), Color(0xFF334155)))
-                            )
-                            .bounceClick {
-                                when {
-                                    name.trim().length < 2 -> errorMsg = "कृपया अपना पूरा नाम लिखें (कम से कम 2 अक्षर)"
-                                    mobile.length != 10 -> errorMsg = "कृपया सही 10 अंकों का मोबाइल नंबर डालें"
-                                    else -> onSignUpSubmit(name.trim(), mobile)
-                                }
-                            }
-                            .testTag("auth_submit_btn"),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "आगे बढ़ें (Continue)",
-                                fontFamily = DevanagariFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = Color.White
-                            )
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
+                        Icon(
+                            Icons.Filled.Security,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Secured by Firebase Authentication & Cloud Firestore",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.subtleText
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(EmeraldNeon))
                 Text(
-                    text = "Data stored in Room Local Database on your phone",
+                    text = "Works offline with Room cache • Auto-syncs when online",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.subtleText
                 )

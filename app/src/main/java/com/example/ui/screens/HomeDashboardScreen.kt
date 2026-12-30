@@ -47,6 +47,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeDashboardScreen(
     userName: String,
+    userPhotoUrl: String? = null,
+    cloudSyncLabel: String = "Cloud Synced",
     activeExam: ExamOption,
     stats: StudyStatEntity,
     themeMode: AppThemeMode,
@@ -99,10 +101,10 @@ fun HomeDashboardScreen(
                                 .testTag("admin_avatar_button")
                         ) {
                             AsyncImage(
-                                model = R.drawable.img_student_avatar,
+                                model = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
                                 contentDescription = "Champion Profile & Admin Settings",
                                 placeholder = previewAvatar,
-                                error = previewAvatar,
+                                error = painterResource(R.drawable.img_student_avatar),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -117,27 +119,56 @@ fun HomeDashboardScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(activeExam.colorStart).copy(alpha = 0.2f),
-                                border = BorderStroke(1.dp, Color(activeExam.colorStart).copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .bounceClick(onClick = onSwitchExam)
-                                    .testTag("active_exam_pill")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(activeExam.colorStart).copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, Color(activeExam.colorStart).copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .bounceClick(onClick = onSwitchExam)
+                                        .testTag("active_exam_pill")
                                 ) {
-                                    Text(
-                                        text = "${activeExam.shortBadge} ▾",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (ext.isDark) WarmGold else Color(activeExam.colorEnd),
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "${activeExam.shortBadge} ▾",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (ext.isDark) WarmGold else Color(activeExam.colorEnd),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = EmeraldNeon.copy(alpha = 0.16f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.CloudDone,
+                                            contentDescription = cloudSyncLabel,
+                                            tint = EmeraldNeon,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = cloudSyncLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldNeon,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -185,7 +216,7 @@ fun HomeDashboardScreen(
                         IconButton(onClick = onLogout, modifier = Modifier.testTag("logout_btn")) {
                             Icon(
                                 Icons.Filled.Logout,
-                                contentDescription = "Logout Local Account",
+                                contentDescription = "Sign Out",
                                 tint = RoseAlert,
                                 modifier = Modifier.size(20.dp)
                             )

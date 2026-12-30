@@ -1,0 +1,227 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'mohitkansana82@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Schema Validation Helpers ---
+
+    function isValidExamId(examId) {
+      return examId is string && examId.size() >= 1 && examId.size() <= 40 &&
+             examId in ['ras', 'sainik', 'rms', 'rimc', 'jnv', 'class_8', 'class_9', 'class_10', 'class_11', 'class_12'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 600)) &&
+             isValidExamId(data.selectedExamId) &&
+             data.xpPoints is int && data.xpPoints >= 0 && data.xpPoints <= 100000000 &&
+             data.streakDays is int && data.streakDays >= 1 && data.streakDays <= 36500 &&
+             data.todayMinutes is int && data.todayMinutes >= 0 && data.todayMinutes <= 14400 &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 10 && data.dailyGoalMinutes <= 1440 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLectureNote(data, userId) {
+      return data.userId == userId &&
+             data.lectureId is int && data.lectureId >= 0 && data.lectureId <= 100000000 &&
+             data.timestampSec is int && data.timestampSec >= 0 && data.timestampSec <= 86400 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVideoProgress(data, userId) {
+      return data.userId == userId &&
+             data.lectureId is int && data.lectureId >= 0 && data.lectureId <= 100000000 &&
+             data.lastPositionSec is int && data.lastPositionSec >= 0 && data.lastPositionSec <= 86400 &&
+             data.totalDurationSec is int && data.totalDurationSec >= 0 && data.totalDurationSec <= 86400 &&
+             data.completed is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMainsAnswer(data, userId) {
+      return data.userId == userId &&
+             data.questionPrompt is string && data.questionPrompt.size() >= 1 && data.questionPrompt.size() <= 2000 &&
+             data.userAnswer is string && data.userAnswer.size() >= 1 && data.userAnswer.size() <= 10000 &&
+             data.modelAnswer is string && data.modelAnswer.size() <= 10000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedBookmark(data, userId) {
+      return data.userId == userId &&
+             data.itemType is string && data.itemType in ['affair', 'question', 'mistake'] &&
+             data.itemKey is string && data.itemKey.size() >= 1 && data.itemKey.size() <= 128 &&
+             data.saved is bool &&
+             data.title is string && data.title.size() <= 300 &&
+             data.subtitle is string && data.subtitle.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // Trusted admins registry (managed server-side / Firebase Console only)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
+    // User profile & gamification stats (PII strictly owner-only; list denied except admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['selectedExamId', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt'])
+                       );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Subcollection: Timestamped Lecture Notes
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(noteId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'lectureId', 'timestampSec', 'content', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'lectureId', 'timestampSec', 'content', 'createdAt', 'updatedAt']) &&
+                         isValidLectureNote(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(noteId) &&
+                         isOwner(userId) &&
+                         isValidLectureNote(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().lectureId == existing().lectureId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['timestampSec', 'content', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+
+      // Subcollection: Video Playback Progress
+      match /progress/{lectureKey} {
+        allow get: if isValidId(userId) && isValidId(lectureKey) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(lectureKey) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'lectureId', 'lastPositionSec', 'totalDurationSec', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'lectureId', 'lastPositionSec', 'totalDurationSec', 'completed', 'createdAt', 'updatedAt']) &&
+                         isValidVideoProgress(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(lectureKey) &&
+                         isOwner(userId) &&
+                         isValidVideoProgress(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().lectureId == existing().lectureId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['lastPositionSec', 'totalDurationSec', 'completed', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(lectureKey) && isOwner(userId);
+      }
+
+      // Subcollection: Daily Mains Written Answers
+      match /mains_answers/{answerId} {
+        allow get: if isValidId(userId) && isValidId(answerId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(answerId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'questionPrompt', 'userAnswer', 'modelAnswer', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'questionPrompt', 'userAnswer', 'modelAnswer', 'createdAt', 'updatedAt']) &&
+                         isValidMainsAnswer(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(answerId) &&
+                         isOwner(userId) &&
+                         isValidMainsAnswer(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['userAnswer', 'modelAnswer', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(answerId) && isOwner(userId);
+      }
+
+      // Subcollection: Saved Vault Bookmarks & Mistakes
+      match /bookmarks/{bookmarkKey} {
+        allow get: if isValidId(userId) && isValidId(bookmarkKey) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(bookmarkKey) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'itemType', 'itemKey', 'saved', 'title', 'subtitle', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'itemType', 'itemKey', 'saved', 'title', 'subtitle', 'createdAt', 'updatedAt']) &&
+                         isValidSavedBookmark(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(bookmarkKey) &&
+                         isOwner(userId) &&
+                         isValidSavedBookmark(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().itemType == existing().itemType &&
+                         incoming().itemKey == existing().itemKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['saved', 'title', 'subtitle', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(bookmarkKey) && isOwner(userId);
+      }
+    }
+  }
+}

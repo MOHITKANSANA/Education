@@ -18,38 +18,55 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.configureAppCheck
+import com.example.core.signOutGoogle
+import com.example.data.SuperEduRepository
+import com.example.data.cloud.FirestoreSyncRepository
+import com.example.data.local.SuperEduDatabase
+import com.example.data.local.ThemePreferences
 import com.example.ui.components.ConfettiOverlay
 import com.example.ui.components.FloatingDoubtFab
 import com.example.ui.components.FloatingPillBottomNav
 import com.example.ui.components.StatusToastBanner
 import com.example.ui.screens.*
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.SuperEduTheme
 import com.example.viewmodel.AppScreen
 import com.example.viewmodel.EXAM_CATALOG
 import com.example.viewmodel.MainTab
 import com.example.viewmodel.MainViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
+        // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
 
         setContent {
-            val vm: MainViewModel = viewModel()
-            val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val themePrefs = remember(context) { ThemePreferences(context.applicationContext) }
+            val themeMode by themePrefs.themeMode.collectAsStateWithLifecycle(initialValue = AppThemeMode.DARK)
 
             SuperEduTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    SuperEduApp(vm = vm)
+                    AppNavigationRoot(themePrefs = themePrefs)
                 }
             }
         }
@@ -57,15 +74,97 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SuperEduApp(vm: MainViewModel) {
+private fun AppNavigationRoot(themePrefs: ThemePreferences) {
+    var splashDone by remember { mutableStateOf(false) }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    when {
+        !splashDone -> {
+            SplashScreen(onFinished = { splashDone = true })
+        }
+        currentUser == null -> {
+            // Unauthenticated: NO feature ViewModels or Firestore listeners are composed here
+            AuthSignUpScreen(
+                onAuthSuccess = {
+                    currentUser = Firebase.auth.currentUser
+                }
+            )
+        }
+        else -> {
+            val user = currentUser!!
+            key(user.uid) {
+                AuthenticatedSuperEduHost(
+                    user = user,
+                    themePrefs = themePrefs,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedSuperEduHost(
+    user: FirebaseUser,
+    themePrefs: ThemePreferences,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    // Keyed by user.uid so switching accounts tears down and recreates state cleanly
+    val vm: MainViewModel = viewModel(
+        key = user.uid,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val firestore = FirebaseFirestore.getInstance(databaseId)
+                val localDb = SuperEduDatabase.getInstance(app)
+                MainViewModel(
+                    repository = SuperEduRepository(localDb.dao()),
+                    themePrefs = themePrefs,
+                    cloudRepo = FirestoreSyncRepository(firestore),
+                    currentUserId = user.uid,
+                    authDisplayName = user.displayName ?: user.email?.substringBefore("@") ?: "Student",
+                    authEmail = user.email,
+                    userPhotoUrl = user.photoUrl?.toString(),
+                )
+            }
+        }
+    )
+
+    SuperEduApp(
+        vm = vm,
+        onSignOut = {
+            signOutGoogle(credentialManager = credentialManager, scope = scope)
+        }
+    )
+}
+
+@Composable
+private fun SuperEduApp(
+    vm: MainViewModel,
+    onSignOut: () -> Unit,
+) {
     val currentScreen by vm.currentScreen.collectAsStateWithLifecycle()
     val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
     val selectedExamId by vm.selectedExamId.collectAsStateWithLifecycle()
     val toolDestination by vm.toolDestination.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
 
+    val studentName by vm.studentDisplayName.collectAsStateWithLifecycle()
+    val cloudSyncLabel by vm.cloudSyncLabel.collectAsStateWithLifecycle()
     val allUsers by vm.allUsers.collectAsStateWithLifecycle()
-    val activeUser by vm.activeUser.collectAsStateWithLifecycle()
     val batches by vm.batches.collectAsStateWithLifecycle()
     val lectures by vm.lectures.collectAsStateWithLifecycle()
     val videoProgress by vm.videoProgress.collectAsStateWithLifecycle()
@@ -108,7 +207,6 @@ private fun SuperEduApp(vm: MainViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Primary Screen Router
         when {
             showAdminPanel -> {
                 AdminPanelScreen(
@@ -162,8 +260,6 @@ private fun SuperEduApp(vm: MainViewModel) {
                     label = "rootScreenTransition"
                 ) { screen ->
                     when (screen) {
-                        AppScreen.SPLASH -> SplashScreen(onFinished = vm::finishSplash)
-                        AppScreen.AUTH -> AuthSignUpScreen(onSignUpSubmit = vm::signUpLocal)
                         AppScreen.EXAM_CHOICE -> ExamChoiceScreen(
                             initialSelectedId = selectedExamId,
                             onContinue = vm::confirmExamSelection
@@ -183,7 +279,9 @@ private fun SuperEduApp(vm: MainViewModel) {
                                 ) { tab ->
                                     when (tab) {
                                         MainTab.HOME -> HomeDashboardScreen(
-                                            userName = activeUser?.name.orEmpty(),
+                                            userName = studentName,
+                                            userPhotoUrl = vm.userPhotoUrl,
+                                            cloudSyncLabel = cloudSyncLabel,
                                             activeExam = activeExam,
                                             stats = stats,
                                             themeMode = themeMode,
@@ -194,7 +292,7 @@ private fun SuperEduApp(vm: MainViewModel) {
                                             onOpenNotifications = { vm.setShowNotifications(true) },
                                             onOpenVault = { vm.setShowSavedVault(true) },
                                             onOpenAdmin = { vm.setShowAdminPanel(true) },
-                                            onLogout = vm::logoutLocal,
+                                            onLogout = onSignOut,
                                             onJoinLiveClass = vm::requestPlayLecture,
                                             onOpenMainsDialog = { vm.setShowMainsDialog(true) },
                                             onToggleAffairBookmark = vm::toggleAffairBookmark,
@@ -240,7 +338,6 @@ private fun SuperEduApp(vm: MainViewModel) {
                                     }
                                 }
 
-                                // Floating Bottom Navigation + Floating Doubt Button
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
@@ -264,7 +361,6 @@ private fun SuperEduApp(vm: MainViewModel) {
             }
         }
 
-        // Modals & Bottom Sheets
         pendingLecture?.let { lec ->
             MultiPlayerSelectorModal(
                 lecture = lec,
@@ -302,7 +398,6 @@ private fun SuperEduApp(vm: MainViewModel) {
             NotificationsSheet(onDismiss = { vm.setShowNotifications(false) })
         }
 
-        // Global Toast Banner
         StatusToastBanner(
             message = statusToast,
             modifier = Modifier
@@ -311,7 +406,6 @@ private fun SuperEduApp(vm: MainViewModel) {
                 .padding(top = 12.dp)
         )
 
-        // Global Confetti Burst Layer
         ConfettiOverlay(burstId = confettiBurstId)
     }
 }

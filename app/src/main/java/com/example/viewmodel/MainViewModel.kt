@@ -1,23 +1,23 @@
 package com.example.viewmodel
 
-import android.app.Application
 import android.graphics.Bitmap
 import android.util.Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.SuperEduRepository
 import com.example.data.ai.SuperEduAiRepository
+import com.example.data.cloud.CloudUserProfile
+import com.example.data.cloud.FirestoreSyncRepository
 import com.example.data.local.*
 import com.example.ui.theme.AppThemeMode
 import com.example.util.YouTubeUtils
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 enum class AppScreen {
-    SPLASH,
-    AUTH,
     EXAM_CHOICE,
     MAIN
 }
@@ -61,6 +61,12 @@ sealed interface AiQuizUiState {
     data class Error(val message: String) : AiQuizUiState
 }
 
+sealed interface CloudUiState<out T> {
+    data object Loading : CloudUiState<Nothing>
+    data class Success<T>(val data: T) : CloudUiState<T>
+    data class Error(val message: String) : CloudUiState<Nothing>
+}
+
 data class ExamOption(
     val id: String,
     val title: String,
@@ -84,75 +90,108 @@ val EXAM_CATALOG = listOf(
     ExamOption("class_12", "Class 12 (Board + RAS)", "Class 12", "Board Mastery + Competitive Foundation", 0xFF1E293B, 0xFF22C55E)
 )
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(
+    private val repository: SuperEduRepository,
+    private val themePrefs: ThemePreferences,
+    private val cloudRepo: FirestoreSyncRepository,
+    private val currentUserId: String,
+    private val authDisplayName: String,
+    private val authEmail: String?,
+    val userPhotoUrl: String?,
+) : ViewModel() {
 
-    private val database = SuperEduDatabase.getInstance(application)
-    private val repository = SuperEduRepository(database.dao())
-    private val themePrefs = ThemePreferences(application)
     private val aiRepository = SuperEduAiRepository()
 
     val themeMode: StateFlow<AppThemeMode> = themePrefs.themeMode.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), AppThemeMode.DARK
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), AppThemeMode.DARK
     )
+
+    // Two-tier error-safe Firestore stream for authenticated user profile
+    val cloudProfileState: StateFlow<CloudUiState<CloudUserProfile?>> =
+        cloudRepo.observeProfile(currentUserId)
+            .map<CloudUserProfile?, CloudUiState<CloudUserProfile?>> { CloudUiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w("MainViewModel", "Error observing cloud profile", rootError)
+                emit(CloudUiState.Error(rootError.message ?: "Cloud sync unavailable"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = CloudUiState.Loading
+            )
 
     val allUsers: StateFlow<List<UserProfileEntity>> = repository.allUsers.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
-    )
-
-    val activeUser: StateFlow<UserProfileEntity?> = repository.activeUser.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), null
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val batches: StateFlow<List<BatchEntity>> = repository.batches.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val lectures: StateFlow<List<LectureEntity>> = repository.lectures.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val videoProgress: StateFlow<List<VideoProgressEntity>> = repository.videoProgress.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val currentAffairs: StateFlow<List<CurrentAffairEntity>> = repository.currentAffairs.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val questions: StateFlow<List<QuestionEntity>> = repository.questions.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val notes: StateFlow<List<LectureNoteEntity>> = repository.notes.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val vocabCards: StateFlow<List<VocabCardEntity>> = repository.vocab.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val chatMessages: StateFlow<List<ChatMessageEntity>> = repository.chatMessages.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val stats: StateFlow<StudyStatEntity> = repository.stats
         .map { it ?: StudyStatEntity() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StudyStatEntity())
-
-    val mainsAnswers: StateFlow<List<MainsAnswerEntity>> = repository.mainsAnswers.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
-    )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StudyStatEntity())
 
     val customTrackItems: StateFlow<List<CustomTrackItemEntity>> = repository.customTrack.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
     val pdfLibrary: StateFlow<List<PdfResourceEntity>> = repository.pdfLibrary.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
-    // Navigation & UI state
-    private val _currentScreen = MutableStateFlow(AppScreen.SPLASH)
+    val studentDisplayName: StateFlow<String> = cloudProfileState
+        .map { state ->
+            val cloudName = (state as? CloudUiState.Success)?.data?.displayName
+            cloudName?.takeIf { it.isNotBlank() } ?: authDisplayName.ifBlank { "Student" }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), authDisplayName.ifBlank { "Student" })
+
+    val cloudSyncLabel: StateFlow<String> = cloudProfileState
+        .map { state ->
+            when (state) {
+                is CloudUiState.Loading -> "Syncing..."
+                is CloudUiState.Success -> "Cloud Synced"
+                is CloudUiState.Error -> "Offline Cache"
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "Syncing...")
+
+    // Navigation & UI state (only authenticated screens live here)
+    private val _currentScreen = MutableStateFlow(AppScreen.MAIN)
     val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
 
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
@@ -220,8 +259,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureSeeded()
             val savedExam = themePrefs.selectedExam.first()
-            if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) {
+            val initialExam = if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) {
                 _selectedExamId.value = savedExam
+                savedExam
+            } else {
+                _currentScreen.value = AppScreen.EXAM_CHOICE
+                "ras"
+            }
+
+            val localStats = repository.stats.first() ?: StudyStatEntity()
+            val profileResult = cloudRepo.ensureUserProfile(
+                displayName = authDisplayName,
+                email = authEmail,
+                photoUrl = userPhotoUrl,
+                defaultExamId = initialExam,
+                defaultXp = localStats.xpPoints.toLong(),
+                defaultStreak = localStats.streakDays.toLong().coerceAtLeast(1L),
+                defaultTodayMinutes = localStats.todayMinutes.toLong(),
+                defaultGoalMinutes = localStats.dailyGoalMinutes.toLong().coerceIn(10L, 1440L),
+            )
+            profileResult.onSuccess { cloud ->
+                if (cloud != null) {
+                    val cloudExam = cloud.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } }
+                    if (cloudExam != null) {
+                        _selectedExamId.value = cloudExam
+                        themePrefs.setSelectedExam(cloudExam)
+                    }
+                    // Restore higher XP/streak from cloud onto local cache
+                    if (cloud.xpPoints > localStats.xpPoints || cloud.streakDays > localStats.streakDays) {
+                        repository.saveSelectedExam(cloud.selectedExamId)
+                    }
+                }
+            }.onFailure { err ->
+                Log.w("MainViewModel", "Initial cloud profile sync deferred: ${err.message}")
             }
         }
     }
@@ -238,43 +308,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _statusToast.value = null
     }
 
-    fun finishSplash() {
-        viewModelScope.launch {
-            val user = repository.activeUser.first()
-            val savedExam = themePrefs.selectedExam.first()
-            if (user != null) {
-                if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) {
-                    _selectedExamId.value = savedExam
-                    _currentScreen.value = AppScreen.MAIN
-                } else {
-                    _currentScreen.value = AppScreen.EXAM_CHOICE
-                }
-            } else {
-                _currentScreen.value = AppScreen.AUTH
-            }
-        }
-    }
-
-    fun signUpLocal(name: String, mobile: String) {
-        viewModelScope.launch {
-            val user = repository.signUpOrLoginLocal(name, mobile)
-            _selectedExamId.value = user.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } } ?: "ras"
-            triggerConfetti()
-            showToast("स्वागत है, ${user.name}! Saved locally.")
-            _currentScreen.value = AppScreen.EXAM_CHOICE
-        }
-    }
-
-    fun logoutLocal() {
-        viewModelScope.launch {
-            repository.logoutLocal()
-            _showAdminPanel.value = false
-            _activeLecture.value = null
-            _currentScreen.value = AppScreen.AUTH
-            showToast("Logged out of local account")
-        }
-    }
-
     fun openExamChoice() {
         _currentScreen.value = AppScreen.EXAM_CHOICE
     }
@@ -284,13 +317,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             themePrefs.setSelectedExam(examId)
             repository.saveSelectedExam(examId)
+            cloudRepo.updateSelectedExam(examId)
         }
         if (examId == "ras") {
             triggerConfetti()
         }
         _currentScreen.value = AppScreen.MAIN
         val name = EXAM_CATALOG.find { it.id == examId }?.title ?: "SuperEdu"
-        showToast("Personalized for $name!")
+        showToast("Synced for $name!")
     }
 
     fun activeExamOption(): ExamOption =
@@ -365,10 +399,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleLectureCompleted(lecture: LectureEntity, completed: Boolean) {
         viewModelScope.launch {
             repository.toggleLectureCompleted(lecture.id, completed, lecture.durationSec)
+            cloudRepo.saveVideoProgress(
+                lectureId = lecture.id,
+                lastPositionSec = (if (completed) lecture.durationSec else 0).toLong(),
+                totalDurationSec = lecture.durationSec.toLong(),
+                completed = completed,
+            )
+            syncStatsToCloud()
             _activeLecture.value = _activeLecture.value?.takeIf { it.id == lecture.id }?.copy(isCompleted = completed)
             if (completed) {
                 triggerConfetti()
-                showToast("Class completed! +40 XP earned")
+                showToast("Class completed! +40 XP synced to Cloud")
             }
         }
     }
@@ -376,14 +417,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveVideoPosition(lectureId: Long, positionSec: Int, totalDurationSec: Int) {
         viewModelScope.launch {
             repository.saveVideoPosition(lectureId, positionSec, totalDurationSec)
+            val existingCompleted = videoProgress.value.find { it.lectureId == lectureId }?.isCompleted ?: false
+            cloudRepo.saveVideoProgress(
+                lectureId = lectureId,
+                lastPositionSec = positionSec.toLong(),
+                totalDurationSec = totalDurationSec.toLong(),
+                completed = existingCompleted,
+            )
         }
     }
 
     fun saveTimestampNote(lectureId: Long, timestampSec: Int, text: String) {
         if (text.isBlank()) return
+        val clean = text.trim()
         viewModelScope.launch {
-            repository.saveNote(lectureId, timestampSec, text.trim())
-            showToast("Note saved at [${YouTubeUtils.formatTimestamp(timestampSec)}]")
+            repository.saveNote(lectureId, timestampSec, clean)
+            cloudRepo.saveNote(lectureId, timestampSec.toLong(), clean)
+            syncStatsToCloud()
+            showToast("Note synced at [${YouTubeUtils.formatTimestamp(timestampSec)}]")
         }
     }
 
@@ -393,7 +444,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendChat(lectureId: Long, message: String, timeLabel: String) {
         if (message.isBlank()) return
-        val senderName = activeUser.value?.name?.ifBlank { "Student" } ?: "Student"
+        val senderName = studentDisplayName.value.ifBlank { "Student" }
         viewModelScope.launch {
             repository.sendChatMessage(lectureId, senderName, message.trim(), timeLabel)
         }
@@ -423,21 +474,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Bookmarks, Mistakes, XP
     fun toggleAffairBookmark(item: CurrentAffairEntity) {
+        val next = !item.isBookmarked
         viewModelScope.launch {
-            repository.toggleAffairBookmark(item.id, !item.isBookmarked)
-            showToast(if (!item.isBookmarked) "Saved to Vault" else "Removed from Vault")
+            repository.toggleAffairBookmark(item.id, next)
+            cloudRepo.upsertBookmark("affair", item.id.toString(), next, item.headline, item.tag)
+            showToast(if (next) "Saved & synced to Vault" else "Removed from Vault")
         }
     }
 
     fun toggleQuestionBookmark(q: QuestionEntity) {
+        val next = !q.isBookmarked
         viewModelScope.launch {
-            repository.toggleQuestionBookmark(q.id, !q.isBookmarked)
+            repository.toggleQuestionBookmark(q.id, next)
+            cloudRepo.upsertBookmark("question", q.id.toString(), next, q.questionText, q.examTag)
         }
     }
 
     fun markQuestionMistake(q: QuestionEntity, isMistake: Boolean) {
         viewModelScope.launch {
             repository.markQuestionMistake(q.id, isMistake)
+            cloudRepo.upsertBookmark("mistake", q.id.toString(), isMistake, q.questionText, q.subjectTag)
         }
     }
 
@@ -463,14 +519,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun rewardXp(xp: Int, minutes: Int = 0) {
         viewModelScope.launch {
             repository.addXpAndMinutes(xp, minutes)
+            syncStatsToCloud()
         }
+    }
+
+    private suspend fun syncStatsToCloud() {
+        val s = repository.stats.first() ?: StudyStatEntity()
+        cloudRepo.updateStats(
+            xpPoints = s.xpPoints.toLong(),
+            streakDays = s.streakDays.toLong().coerceAtLeast(1L),
+            todayMinutes = s.todayMinutes.toLong(),
+            dailyGoalMinutes = s.dailyGoalMinutes.toLong().coerceIn(10L, 1440L),
+        )
     }
 
     fun saveMainsAnswer(prompt: String, userAnswer: String, modelAnswer: String) {
         viewModelScope.launch {
             repository.saveMainsAnswer(prompt, userAnswer, modelAnswer)
+            cloudRepo.saveMainsAnswer(prompt, userAnswer, modelAnswer)
+            syncStatsToCloud()
             triggerConfetti()
-            showToast("Mains answer saved! +50 XP")
+            showToast("Mains answer saved to Cloud! +50 XP")
         }
     }
 
@@ -489,6 +558,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (full.isNotBlank()) {
                     _doubtState.value = AiDoubtUiState.Success(full)
                     repository.addXpAndMinutes(15, 5)
+                    syncStatsToCloud()
                 } else {
                     _doubtState.value = AiDoubtUiState.Error("Empty response received. Please rephrase your doubt.")
                 }
@@ -517,6 +587,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _aiQuizState.value = AiQuizUiState.Success(generated)
                 triggerConfetti()
                 repository.addXpAndMinutes(25, 5)
+                syncStatsToCloud()
             } catch (e: TimeoutCancellationException) {
                 Log.e("MainViewModel", "AI Quiz timeout", e)
                 _aiQuizState.value = AiQuizUiState.Error("Test generation timed out. Try again.")

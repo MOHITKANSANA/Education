@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile and gamified study progress synced to Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "Student display name (1-100 chars)." },
+        "email": { "type": "string", "format": "email", "description": "Optional Google account email." },
+        "photoUrl": { "type": "string", "format": "uri", "description": "Optional Google profile photo URL." },
+        "selectedExamId": { "type": "string", "description": "Selected target exam ID (e.g., ras, sainik, rms, rimc, jnv, class_8..class_12)." },
+        "xpPoints": { "type": "integer", "description": "Total earned XP points (>= 0)." },
+        "streakDays": { "type": "integer", "description": "Active study streak in days (>= 1)." },
+        "todayMinutes": { "type": "integer", "description": "Minutes studied today (>= 0)." },
+        "dailyGoalMinutes": { "type": "integer", "description": "Daily study goal in minutes (10-1440)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp()) on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp()) on update." }
+      },
+      "required": ["userId", "displayName", "selectedExamId", "xpPoints", "streakDays", "todayMinutes", "dailyGoalMinutes", "createdAt", "updatedAt"]
+    },
+    "LectureNote": {
+      "title": "LectureNote",
+      "description": "User-owned timestamped lecture notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "lectureId": { "type": "integer", "description": "Associated lecture identifier (>= 0)." },
+        "timestampSec": { "type": "integer", "description": "Video timestamp in seconds (>= 0)." },
+        "content": { "type": "string", "description": "Note body text (1-2000 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "lectureId", "timestampSec", "content", "createdAt", "updatedAt"]
+    },
+    "VideoProgress": {
+      "title": "VideoProgress",
+      "description": "User-owned playback position and completion state per lecture.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "lectureId": { "type": "integer", "description": "Associated lecture identifier (>= 0)." },
+        "lastPositionSec": { "type": "integer", "description": "Last watched position in seconds (>= 0)." },
+        "totalDurationSec": { "type": "integer", "description": "Lecture duration in seconds (>= 0)." },
+        "completed": { "type": "boolean", "description": "Whether the lecture is marked completed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "lectureId", "lastPositionSec", "totalDurationSec", "completed", "createdAt", "updatedAt"]
+    },
+    "MainsAnswer": {
+      "title": "MainsAnswer",
+      "description": "User-owned Daily Mains written practice answers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "questionPrompt": { "type": "string", "description": "Mains question text (1-2000 chars)." },
+        "userAnswer": { "type": "string", "description": "Student answer text (1-10000 chars)." },
+        "modelAnswer": { "type": "string", "description": "Reference model answer (0-10000 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "questionPrompt", "userAnswer", "modelAnswer", "createdAt", "updatedAt"]
+    },
+    "SavedBookmark": {
+      "title": "SavedBookmark",
+      "description": "User-owned Saved Vault bookmarks and mistake entries.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "itemType": { "type": "string", "enum": ["affair", "question", "mistake"], "description": "Bookmark category." },
+        "itemKey": { "type": "string", "description": "Logical item identifier (1-128 chars)." },
+        "saved": { "type": "boolean", "description": "Whether the item is currently saved." },
+        "title": { "type": "string", "description": "Short summary title (0-300 chars)." },
+        "subtitle": { "type": "string", "description": "Optional context snippet (0-500 chars)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "itemType", "itemKey", "saved", "title", "subtitle", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile and gamified study metrics, readable/writable only by the owning user."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/LectureNote" },
+      "description": "Timestamped video lecture notes owned strictly by userId."
+    },
+    "/users/{userId}/progress/{lectureKey}": {
+      "schema": { "$ref": "#/entities/VideoProgress" },
+      "description": "Playback position and completion status per lecture owned strictly by userId."
+    },
+    "/users/{userId}/mains_answers/{answerId}": {
+      "schema": { "$ref": "#/entities/MainsAnswer" },
+      "description": "RAS Daily Mains written answers owned strictly by userId."
+    },
+    "/users/{userId}/bookmarks/{bookmarkKey}": {
+      "schema": { "$ref": "#/entities/SavedBookmark" },
+      "description": "Saved Vault bookmarks and mistake bank entries owned strictly by userId."
+    }
+  }
+}
