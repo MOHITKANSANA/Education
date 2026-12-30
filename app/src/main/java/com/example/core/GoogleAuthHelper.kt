@@ -26,7 +26,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.example.ui.theme.AmberFire
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.SaffronGold
@@ -36,6 +35,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -64,11 +64,28 @@ private fun resolveDefaultWebClientId(context: Context): String? {
     }
 }
 
+/**
+ * Resolves the sharpest HTTPS Google profile photo from FirebaseUser or providerData.
+ */
+fun resolveBestGooglePhotoUrl(user: FirebaseUser?): String? {
+    if (user == null) return null
+    val raw = user.photoUrl?.toString()?.takeIf { it.isNotBlank() }
+        ?: user.providerData.firstOrNull { it.providerId == "google.com" && it.photoUrl != null }?.photoUrl?.toString()
+        ?: user.providerData.firstOrNull { it.photoUrl != null }?.photoUrl?.toString()
+        ?: return null
+    val httpsUrl = if (raw.startsWith("http://")) "https://${raw.removePrefix("http://")}" else raw
+    return if (httpsUrl.contains("googleusercontent.com") && httpsUrl.contains("=s96-c")) {
+        httpsUrl.replace("=s96-c", "=s256-c")
+    } else {
+        httpsUrl
+    }
+}
+
 // 1. Silent Auto Sign-In on Startup (single GetGoogleIdOption per request)
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (FirebaseUser) -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
@@ -76,8 +93,9 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    if (runCatching { Firebase.auth.currentUser }.getOrNull() != null) {
-        onAuthSuccess()
+    val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
+    if (existing != null) {
+        onAuthSuccess(existing)
         return
     }
     val activity = context.findActivity() ?: run {
@@ -102,8 +120,17 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val user = withContext(NonCancellable) {
+                    val result = Firebase.auth
+                        .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                        .await()
+                    result.user ?: Firebase.auth.currentUser
+                }
+                if (user != null) {
+                    onAuthSuccess(user)
+                } else {
+                    onUnauthenticated()
+                }
             } else {
                 onUnauthenticated()
             }
@@ -119,13 +146,18 @@ fun attemptAutoSignIn(
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (FirebaseUser) -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
     if (FirebaseApp.getApps(context).isEmpty()) {
         onAuthError("Firebase config missing: add app/google-services.json (or GOOGLE_SERVICES_JSON secret on GitHub) to enable Google Sign-In.")
+        return
+    }
+    val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
+    if (existing != null) {
+        onAuthSuccess(existing)
         return
     }
     val activity = context.findActivity() ?: run {
@@ -145,9 +177,19 @@ fun onGoogleSignInClicked(
         try {
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                val token = googleCred.idToken
+                val user = withContext(NonCancellable) {
+                    val result = Firebase.auth
+                        .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                        .await()
+                    result.user ?: Firebase.auth.currentUser
+                }
+                if (user != null) {
+                    onAuthSuccess(user)
+                } else {
+                    onAuthError("Sign-in succeeded but user session could not be created. Please try again.")
+                }
             } else {
                 onAuthError("Unexpected credential type received")
             }
@@ -185,8 +227,9 @@ fun signOutGoogle(
 
 @Composable
 fun GoogleSignInButton(
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (FirebaseUser) -> Unit,
     onAuthError: (String) -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -196,14 +239,14 @@ fun GoogleSignInButton(
 
     Button(
         onClick = {
-            if (!isLoading) {
+            if (!isLoading && enabled) {
                 isLoading = true
                 onGoogleSignInClicked(
                     context = context,
                     credentialManager = credentialManager,
-                    onAuthSuccess = {
+                    onAuthSuccess = { user ->
                         isLoading = false
-                        onAuthSuccess()
+                        onAuthSuccess(user)
                     },
                     onAuthError = { msg ->
                         isLoading = false
@@ -214,7 +257,7 @@ fun GoogleSignInButton(
                 )
             }
         },
-        enabled = !isLoading,
+        enabled = enabled && !isLoading,
         shape = RoundedCornerShape(18.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.White,

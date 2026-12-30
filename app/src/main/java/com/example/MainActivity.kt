@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,12 +42,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.configureAppCheck
+import com.example.core.resolveBestGooglePhotoUrl
 import com.example.core.signOutGoogle
 import com.example.data.SuperEduRepository
 import com.example.data.cloud.FirestoreSyncRepository
@@ -76,6 +79,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,12 +128,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppNavigationRoot(themePrefs: ThemePreferences) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val firebaseReady = remember(context) {
         runCatching {
             FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
         }.getOrDefault(false)
     }
-    var splashDone by remember { mutableStateOf(false) }
+    var splashDone by rememberSaveable { mutableStateOf(false) }
     var currentUser by remember(firebaseReady) {
         mutableStateOf(
             if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
@@ -144,6 +149,7 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
                 currentUser = auth.currentUser
             }
             val authInstance = runCatching { Firebase.auth }.getOrNull()
+            currentUser = authInstance?.currentUser
             runCatching { authInstance?.addAuthStateListener(listener) }
             onDispose {
                 runCatching { authInstance?.removeAuthStateListener(listener) }
@@ -153,15 +159,21 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
 
     when {
         !splashDone -> {
-            SplashScreen(onFinished = { splashDone = true })
+            SplashScreen(
+                isReturningUser = currentUser != null,
+                onFinished = { splashDone = true }
+            )
         }
         currentUser == null -> {
             // Unauthenticated: NO feature ViewModels or Firestore listeners are composed here
             AuthSignUpScreen(
                 firebaseReady = firebaseReady,
-                onAuthSuccess = {
-                    if (firebaseReady) {
-                        currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                onAuthSuccess = { signedInUser ->
+                    currentUser = signedInUser
+                    val bestName = signedInUser.displayName ?: signedInUser.email?.substringBefore("@")
+                    val bestPhoto = resolveBestGooglePhotoUrl(signedInUser)
+                    scope.launch {
+                        themePrefs.setCachedAuthProfile(bestName, bestPhoto)
                     }
                 }
             )
@@ -204,6 +216,13 @@ private fun AuthenticatedSuperEduHost(
         }
     }
 
+    val initialPhoto = remember(user.uid) { resolveBestGooglePhotoUrl(user) }
+    val initialName = remember(user.uid) {
+        user.displayName?.takeIf { it.isNotBlank() }
+            ?: user.email?.substringBefore("@")
+            ?: "Student"
+    }
+
     // Keyed by user.uid so switching accounts tears down and recreates state cleanly
     val vm: MainViewModel = viewModel(
         key = user.uid,
@@ -220,9 +239,9 @@ private fun AuthenticatedSuperEduHost(
                     themePrefs = themePrefs,
                     cloudRepo = FirestoreSyncRepository(firestore),
                     currentUserId = user.uid,
-                    authDisplayName = user.displayName ?: user.email?.substringBefore("@") ?: "Student",
+                    authDisplayName = initialName,
                     authEmail = user.email,
-                    userPhotoUrl = user.photoUrl?.toString(),
+                    initialPhotoUrl = initialPhoto,
                     onNewBroadcast = { n ->
                         AppNotificationHelper.showBroadcastNotification(
                             context = app,
@@ -236,9 +255,25 @@ private fun AuthenticatedSuperEduHost(
         }
     )
 
+    // Silently cache & refresh Google profile name/photo without ever logging out on offline errors
+    LaunchedEffect(user.uid) {
+        vm.updateAuthProfile(initialName, initialPhoto)
+        runCatching {
+            user.reload().await()
+            val refreshed = Firebase.auth.currentUser
+            if (refreshed != null && refreshed.uid == user.uid) {
+                vm.updateAuthProfile(
+                    displayName = refreshed.displayName ?: refreshed.email?.substringBefore("@"),
+                    photoUrl = resolveBestGooglePhotoUrl(refreshed)
+                )
+            }
+        }
+    }
+
     SuperEduApp(
         vm = vm,
         onSignOut = {
+            scope.launch { themePrefs.clearCachedAuthProfile() }
             signOutGoogle(credentialManager = credentialManager, scope = scope)
         }
     )
@@ -257,6 +292,7 @@ private fun SuperEduApp(
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
 
     val studentName by vm.studentDisplayName.collectAsStateWithLifecycle()
+    val userPhotoUrl by vm.userPhotoUrl.collectAsStateWithLifecycle()
     val cloudSyncLabel by vm.cloudSyncLabel.collectAsStateWithLifecycle()
     val allUsers by vm.allUsers.collectAsStateWithLifecycle()
     val cloudUsers by vm.cloudUsers.collectAsStateWithLifecycle()
@@ -446,8 +482,15 @@ private fun SuperEduApp(
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        val drawerCtx = LocalContext.current
+                                                        val drawerPhotoData = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar
                                                         AsyncImage(
-                                                            model = vm.userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
+                                                            model = remember(drawerPhotoData) {
+                                                                ImageRequest.Builder(drawerCtx)
+                                                                    .data(drawerPhotoData)
+                                                                    .crossfade(true)
+                                                                    .build()
+                                                            },
                                                             contentDescription = "Student Avatar",
                                                             error = painterResource(R.drawable.img_student_avatar),
                                                             placeholder = painterResource(R.drawable.img_student_avatar),
@@ -580,7 +623,7 @@ private fun SuperEduApp(
                                         when (tab) {
                                             MainTab.HOME -> HomeDashboardScreen(
                                                 userName = studentName,
-                                                userPhotoUrl = vm.userPhotoUrl,
+                                                userPhotoUrl = userPhotoUrl,
                                                 cloudSyncLabel = cloudSyncLabel,
                                                 activeExam = activeExam,
                                                 selectedExams = activeExams,

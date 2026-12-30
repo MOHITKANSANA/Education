@@ -112,7 +112,7 @@ class MainViewModel(
     private val currentUserId: String,
     private val authDisplayName: String,
     val authEmail: String?,
-    val userPhotoUrl: String?,
+    initialPhotoUrl: String?,
     private val onNewBroadcast: (NotificationEntity) -> Unit = {},
 ) : ViewModel() {
 
@@ -223,12 +223,43 @@ class MainViewModel(
 
     private var activeWaitingMatchId: String = ""
 
-    val studentDisplayName: StateFlow<String> = cloudProfileState
-        .map { state ->
-            val cloudName = (state as? CloudUiState.Success)?.data?.displayName
-            cloudName?.takeIf { it.isNotBlank() } ?: authDisplayName.ifBlank { "Student" }
+    private val _liveAuthName = MutableStateFlow(authDisplayName.ifBlank { "Student" })
+    private val _liveAuthPhoto = MutableStateFlow(initialPhotoUrl?.takeIf { it.isNotBlank() })
+
+    val studentDisplayName: StateFlow<String> = combine(
+        cloudProfileState,
+        _liveAuthName,
+        themePrefs.cachedUserName
+    ) { state, liveName, cachedName ->
+        val cloudName = (state as? CloudUiState.Success)?.data?.displayName
+        liveName.takeIf { it.isNotBlank() && it != "Student" }
+            ?: cloudName?.takeIf { it.isNotBlank() }
+            ?: cachedName.takeIf { it.isNotBlank() }
+            ?: "Student"
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), authDisplayName.ifBlank { "Student" })
+
+    val userPhotoUrl: StateFlow<String?> = combine(
+        cloudProfileState,
+        _liveAuthPhoto,
+        themePrefs.cachedUserPhotoUrl
+    ) { state, livePhoto, cachedPhoto ->
+        val cloudPhoto = (state as? CloudUiState.Success)?.data?.photoUrl
+        livePhoto?.takeIf { it.isNotBlank() }
+            ?: cloudPhoto?.takeIf { it.isNotBlank() }
+            ?: cachedPhoto.takeIf { it.isNotBlank() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), initialPhotoUrl?.takeIf { it.isNotBlank() })
+
+    fun updateAuthProfile(displayName: String?, photoUrl: String?) {
+        val cleanName = displayName?.trim()?.takeIf { it.isNotBlank() }
+        val cleanPhoto = photoUrl?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanName != null) _liveAuthName.value = cleanName
+        if (cleanPhoto != null) _liveAuthPhoto.value = cleanPhoto
+        if (cleanName != null || cleanPhoto != null) {
+            viewModelScope.launch {
+                themePrefs.setCachedAuthProfile(cleanName, cleanPhoto)
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), authDisplayName.ifBlank { "Student" })
+    }
 
     val cloudSyncLabel: StateFlow<String> = cloudProfileState
         .map { state ->
@@ -350,10 +381,11 @@ class MainViewModel(
             }
 
             val localStats = repository.stats.first() ?: StudyStatEntity()
+            val bestPhoto = _liveAuthPhoto.value ?: themePrefs.cachedUserPhotoUrl.first().takeIf { it.isNotBlank() }
             val profileResult = cloudRepo.ensureUserProfile(
-                displayName = authDisplayName,
+                displayName = _liveAuthName.value.ifBlank { authDisplayName },
                 email = authEmail,
-                photoUrl = userPhotoUrl,
+                photoUrl = bestPhoto,
                 defaultExamId = initialExam,
                 defaultXp = localStats.xpPoints.toLong(),
                 defaultStreak = localStats.streakDays.toLong().coerceAtLeast(1L),
@@ -1089,7 +1121,7 @@ class MainViewModel(
                     MainsScorecardEntity(
                         studentName = sName,
                         studentEmail = authEmail.orEmpty(),
-                        studentPhotoUrl = userPhotoUrl.orEmpty(),
+                        studentPhotoUrl = userPhotoUrl.value.orEmpty(),
                         questionPrompt = questionPrompt,
                         marksAwarded = eval.marksAwarded,
                         maxMarks = eval.maxMarks,

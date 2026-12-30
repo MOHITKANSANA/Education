@@ -47,13 +47,16 @@ import com.example.core.GoogleSignInButton
 import com.example.core.attemptAutoSignIn
 import com.example.ui.components.GlassCard
 import com.example.ui.theme.*
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun AuthSignUpScreen(
     firebaseReady: Boolean = true,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (FirebaseUser) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -86,6 +89,11 @@ fun AuthSignUpScreen(
     // Silent auto sign-in for returning authorized Google accounts
     LaunchedEffect(firebaseReady) {
         if (!isInspection && firebaseReady) {
+            val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
+            if (existing != null) {
+                onAuthSuccess(existing)
+                return@LaunchedEffect
+            }
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -293,13 +301,14 @@ fun AuthSignUpScreen(
                     }
 
                     GoogleSignInButton(
-                        onAuthSuccess = {
+                        onAuthSuccess = { signedInUser ->
                             errorMsg = null
-                            onAuthSuccess()
+                            onAuthSuccess(signedInUser)
                         },
                         onAuthError = { msg ->
                             errorMsg = msg
                         },
+                        enabled = firebaseReady,
                     )
 
                     if (errorMsg != null && firebaseReady) {

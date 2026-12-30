@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ai.RajasthanVisualInsight
 import com.example.data.local.CurrentAffairEntity
@@ -125,10 +127,17 @@ fun HomeDashboardScreen(
                                 .bounceClick(onClick = onOpenDrawer)
                                 .testTag("student_avatar_button")
                         ) {
+                            val context = LocalContext.current
+                            val avatarData = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar
                             AsyncImage(
-                                model = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
+                                model = remember(avatarData) {
+                                    ImageRequest.Builder(context)
+                                        .data(avatarData)
+                                        .crossfade(true)
+                                        .build()
+                                },
                                 contentDescription = "Student Profile",
-                                placeholder = previewAvatar,
+                                placeholder = previewAvatar ?: painterResource(R.drawable.img_student_avatar),
                                 error = painterResource(R.drawable.img_student_avatar),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

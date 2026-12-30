@@ -17,6 +17,8 @@ class ThemePreferences(private val context: Context) {
     private val examKey = stringPreferencesKey("selected_exam")
     private val examsCsvKey = stringPreferencesKey("selected_exams_csv")
     private val lastNotifiedKey = stringPreferencesKey("last_notified_cloud_id")
+    private val cachedUserNameKey = stringPreferencesKey("cached_user_name")
+    private val cachedUserPhotoKey = stringPreferencesKey("cached_user_photo_url")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[themeKey] ?: AppThemeMode.DARK.name
@@ -37,6 +39,14 @@ class ThemePreferences(private val context: Context) {
         prefs[lastNotifiedKey] ?: ""
     }
 
+    val cachedUserName: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[cachedUserNameKey] ?: ""
+    }
+
+    val cachedUserPhotoUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[cachedUserPhotoKey] ?: ""
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { it[themeKey] = mode.name }
     }
@@ -55,6 +65,20 @@ class ThemePreferences(private val context: Context) {
 
     suspend fun setLastNotifiedCloudId(cloudId: String) {
         context.dataStore.edit { it[lastNotifiedKey] = cloudId }
+    }
+
+    suspend fun setCachedAuthProfile(displayName: String?, photoUrl: String?) {
+        context.dataStore.edit { prefs ->
+            if (!displayName.isNullOrBlank()) prefs[cachedUserNameKey] = displayName.trim()
+            if (!photoUrl.isNullOrBlank()) prefs[cachedUserPhotoKey] = photoUrl.trim()
+        }
+    }
+
+    suspend fun clearCachedAuthProfile() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(cachedUserNameKey)
+            prefs.remove(cachedUserPhotoKey)
+        }
     }
 }
 

@@ -47,7 +47,10 @@ private data class SparkSeed(
 )
 
 @Composable
-fun SplashScreen(onFinished: () -> Unit) {
+fun SplashScreen(
+    isReturningUser: Boolean = false,
+    onFinished: () -> Unit,
+) {
     val progress = remember { Animatable(0f) }
     val emblemScale = remember { Animatable(0.22f) }
     val emblemTiltY = remember { Animatable(72f) }
@@ -159,10 +162,11 @@ fun SplashScreen(onFinished: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(2350, easing = FastOutSlowInEasing))
-        delay(160)
-        launch { exitZoom.animateTo(1.14f, tween(280, easing = FastOutSlowInEasing)) }
-        exitAlpha.animateTo(0f, tween(260))
+        val totalMs = if (isReturningUser) 1150 else 2350
+        progress.animateTo(1f, tween(totalMs, easing = FastOutSlowInEasing))
+        delay(if (isReturningUser) 90 else 160)
+        launch { exitZoom.animateTo(1.14f, tween(260, easing = FastOutSlowInEasing)) }
+        exitAlpha.animateTo(0f, tween(220))
         onFinished()
     }
 
