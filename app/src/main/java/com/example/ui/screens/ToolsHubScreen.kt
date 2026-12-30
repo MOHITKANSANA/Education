@@ -62,7 +62,8 @@ fun ToolsHubScreen(
     onTriggerConfetti: () -> Unit,
     onGenerateAiTest: (String, String, Int, String) -> Unit,
     onSaveAiQuestions: (List<QuestionEntity>) -> Unit,
-    onLaunchAiTest: (List<QuestionEntity>, Boolean) -> Unit
+    onLaunchAiTest: (List<QuestionEntity>, Boolean) -> Unit,
+    onBackToCharts: (() -> Unit)? = null
 ) {
     var battleOverrideQs by remember { mutableStateOf<List<QuestionEntity>?>(null) }
 
@@ -71,10 +72,12 @@ fun ToolsHubScreen(
             battleOverrideQs = null
             onNavigate(ToolDestination.HUB)
         }
+    } else if (onBackToCharts != null) {
+        BackHandler { onBackToCharts() }
     }
 
     when (destination) {
-        ToolDestination.HUB -> ToolsMenuGrid(onNavigate = onNavigate)
+        ToolDestination.HUB -> ToolsMenuGrid(onNavigate = onNavigate, onBackToCharts = onBackToCharts)
         ToolDestination.SPEED_MATHS -> SpeedMathsWorkoutScreen(
             onBack = { onNavigate(ToolDestination.HUB) },
             onFinished = { xp -> onRewardXp(xp, 10); onTriggerConfetti() }
@@ -117,7 +120,10 @@ fun ToolsHubScreen(
 }
 
 @Composable
-private fun ToolsMenuGrid(onNavigate: (ToolDestination) -> Unit) {
+private fun ToolsMenuGrid(
+    onNavigate: (ToolDestination) -> Unit,
+    onBackToCharts: (() -> Unit)? = null
+) {
     val ext = LocalSuperEduColors.current
     val cards = listOf(
         Triple(ToolDestination.SPEED_MATHS, "Speed Maths Workout" to "Configure +, −, ×, x², x³, √ • Live Combo Timer", listOf(SaffronGold, AmberFire) to Icons.Filled.Bolt),
@@ -133,10 +139,25 @@ private fun ToolsMenuGrid(onNavigate: (ToolDestination) -> Unit) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (onBackToCharts != null) {
+            item {
+                OutlinedButton(
+                    onClick = onBackToCharts,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.7f)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("back_to_flowcharts_btn")
+                ) {
+                    Icon(Icons.Filled.AccountTree, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("← 156 Flowcharts & Short Notes", color = SaffronGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+        }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Smart Tools Hub", style = MaterialTheme.typography.headlineMedium)
-                Text("VidyaGram Power Suite • Interactive Daily Drills & AI Utilities", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                Text("SUPER RAS Power Suite • Interactive Daily Drills & AI Utilities", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
             }
         }
         items(cards) { (dest, textPair, stylePair) ->

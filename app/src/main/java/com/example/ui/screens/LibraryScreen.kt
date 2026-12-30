@@ -43,7 +43,7 @@ fun LibraryScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Digital E-Library", style = MaterialTheme.typography.headlineMedium)
-                Text("Utkarsh-Style Highlightable PDFs • Audio Notes • Mind Maps • RBSE vs NCERT", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                Text("Highlightable PDFs • Audio Notes • Mind Maps • RBSE vs NCERT", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
             }
         }
 

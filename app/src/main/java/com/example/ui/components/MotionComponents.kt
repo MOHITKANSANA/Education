@@ -24,8 +24,8 @@ import androidx.compose.material.icons.outlined.PlayLesson
 import androidx.compose.material.icons.filled.PlayLesson
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.filled.Quiz
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -309,7 +309,7 @@ fun FloatingPillBottomNav(
         listOf(
             Triple(MainTab.HOME, Icons.Filled.Home, Icons.Outlined.Home),
             Triple(MainTab.BATCHES, Icons.Filled.PlayLesson, Icons.Outlined.PlayLesson),
-            Triple(MainTab.TOOLS, Icons.Filled.Build, Icons.Outlined.Build),
+            Triple(MainTab.TOOLS, Icons.Filled.AccountTree, Icons.Outlined.AccountTree),
             Triple(MainTab.LIBRARY, Icons.Filled.LibraryBooks, Icons.Outlined.LibraryBooks),
             Triple(MainTab.TESTS, Icons.Filled.Quiz, Icons.Outlined.Quiz)
         )

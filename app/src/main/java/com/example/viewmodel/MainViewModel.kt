@@ -33,7 +33,7 @@ enum class AppScreen {
 enum class MainTab(val label: String) {
     HOME("Home"),
     BATCHES("Batches"),
-    TOOLS("Tools"),
+    TOOLS("Charts"),
     LIBRARY("Library"),
     TESTS("Tests")
 }
@@ -116,7 +116,7 @@ class MainViewModel(
     private val onNewBroadcast: (NotificationEntity) -> Unit = {},
 ) : ViewModel() {
 
-    private val isRuntimeAdmin: Boolean =
+    val isRuntimeAdmin: Boolean =
         authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
 
     private val aiRepository = SuperEduAiRepository()

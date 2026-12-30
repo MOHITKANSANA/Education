@@ -20,8 +20,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -316,6 +318,7 @@ private fun SuperEduApp(
     val cloudScorecards by vm.cloudScorecards.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    var showSmartTools by rememberSaveable { mutableStateOf(false) }
 
     val pendingLecture by vm.pendingLectureForSelector.collectAsStateWithLifecycle()
     val activeLecture by vm.activeLecture.collectAsStateWithLifecycle()
@@ -463,8 +466,10 @@ private fun SuperEduApp(
                                     ) {
                                         Column(
                                             modifier = Modifier
-                                                .fillMaxSize()
+                                                .fillMaxHeight()
+                                                .fillMaxWidth()
                                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                                                .verticalScroll(rememberScrollState())
                                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
@@ -554,10 +559,17 @@ private fun SuperEduApp(
                                                 onClick = { vm.openOmrShortcut(); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
+                                                label = { Text("156 Flowcharts & Short Notes") },
+                                                icon = { Icon(Icons.Filled.AccountTree, contentDescription = null, tint = SaffronGold) },
+                                                selected = selectedTab == MainTab.TOOLS && !showSmartTools,
+                                                onClick = { showSmartTools = false; vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } },
+                                                modifier = Modifier.testTag("drawer_flowcharts_btn")
+                                            )
+                                            NavigationDrawerItem(
                                                 label = { Text("Smart Tools & 1v1 Battle") },
                                                 icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = ElectricCyan) },
-                                                selected = selectedTab == MainTab.TOOLS,
-                                                onClick = { vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } }
+                                                selected = selectedTab == MainTab.TOOLS && showSmartTools,
+                                                onClick = { showSmartTools = true; vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
                                                 label = { Text("E-Library & Saved Vault") },
@@ -595,7 +607,7 @@ private fun SuperEduApp(
                                                 modifier = Modifier.testTag("drawer_admin_btn")
                                             )
 
-                                            Spacer(modifier = Modifier.weight(1f))
+                                            Spacer(modifier = Modifier.height(10.dp))
 
                                             NavigationDrawerItem(
                                                 label = { Text("Sign Out", color = RoseAlert, fontWeight = FontWeight.SemiBold) },
@@ -604,6 +616,8 @@ private fun SuperEduApp(
                                                 onClick = { drawerScope.launch { drawerState.close() }; onSignOut() },
                                                 modifier = Modifier.testTag("drawer_logout_btn")
                                             )
+
+                                            Spacer(modifier = Modifier.height(18.dp))
                                         }
                                     }
                                 }
@@ -650,33 +664,53 @@ private fun SuperEduApp(
                                                 onRefreshRajVisual = vm::refreshRajVisualInsight,
                                                 onToggleAffairBookmark = vm::toggleAffairBookmark,
                                                 onNavigateTab = vm::selectTab,
-                                                onNavigateTool = vm::openTool,
+                                                onNavigateTool = { dest ->
+                                                    showSmartTools = true
+                                                    vm.openTool(dest)
+                                                },
                                                 onOpenOmr = vm::openOmrShortcut
                                             )
                                             MainTab.BATCHES -> BatchesScreen(
                                                 batches = batches,
                                                 lectures = lectures,
                                                 onSelectLecture = vm::requestPlayLecture,
-                                                onToggleEnroll = vm::toggleBatchEnrollment
+                                                onToggleEnroll = vm::toggleBatchEnrollment,
+                                                isAdmin = vm.isRuntimeAdmin,
+                                                onOpenAdminCms = { vm.setShowAdminPanel(true) },
+                                                onSaveBatch = vm::adminSaveBatch,
+                                                onDeleteBatch = vm::adminDeleteBatch,
+                                                onSaveLecture = { l -> vm.adminSaveLecture(l) },
+                                                onDeleteLecture = vm::adminDeleteLecture
                                             )
-                                            MainTab.TOOLS -> ToolsHubScreen(
-                                                destination = toolDestination,
-                                                vocabCards = vocabCards,
-                                                questions = questions,
-                                                customTrackItems = customTrackItems,
-                                                aiQuizState = aiQuizState,
-                                                activeExamTitle = activeExam.title,
-                                                onCheckLiveOpponent = vm::checkLiveOpponent,
-                                                onCancelWaitingMatch = vm::cancelWaitingMatch,
-                                                onNavigate = vm::openTool,
-                                                onToggleVocabMastered = vm::toggleVocabMastered,
-                                                onToggleTrackItem = vm::toggleTrackItem,
-                                                onRewardXp = vm::rewardXp,
-                                                onTriggerConfetti = vm::triggerConfetti,
-                                                onGenerateAiTest = vm::generateAiTest,
-                                                onSaveAiQuestions = vm::saveAiQuestionsToBank,
-                                                onLaunchAiTest = vm::launchQuizWithQuestions
-                                            )
+                                            MainTab.TOOLS -> {
+                                                if (!showSmartTools) {
+                                                    FlowchartsStudioScreen(
+                                                        isAdmin = vm.isRuntimeAdmin,
+                                                        onSwitchToTools = { showSmartTools = true },
+                                                        onShowToast = vm::showToast
+                                                    )
+                                                } else {
+                                                    ToolsHubScreen(
+                                                        destination = toolDestination,
+                                                        vocabCards = vocabCards,
+                                                        questions = questions,
+                                                        customTrackItems = customTrackItems,
+                                                        aiQuizState = aiQuizState,
+                                                        activeExamTitle = activeExam.title,
+                                                        onCheckLiveOpponent = vm::checkLiveOpponent,
+                                                        onCancelWaitingMatch = vm::cancelWaitingMatch,
+                                                        onNavigate = vm::openTool,
+                                                        onToggleVocabMastered = vm::toggleVocabMastered,
+                                                        onToggleTrackItem = vm::toggleTrackItem,
+                                                        onRewardXp = vm::rewardXp,
+                                                        onTriggerConfetti = vm::triggerConfetti,
+                                                        onGenerateAiTest = vm::generateAiTest,
+                                                        onSaveAiQuestions = vm::saveAiQuestionsToBank,
+                                                        onLaunchAiTest = vm::launchQuizWithQuestions,
+                                                        onBackToCharts = { showSmartTools = false }
+                                                    )
+                                                }
+                                            }
                                             MainTab.LIBRARY -> LibraryScreen(
                                                 pdfs = pdfLibrary,
                                                 onDownloadPdf = vm::markPdfDownloaded
@@ -709,7 +743,12 @@ private fun SuperEduApp(
                                         )
                                         FloatingPillBottomNav(
                                             selectedTab = selectedTab,
-                                            onSelectTab = vm::selectTab
+                                            onSelectTab = { tab ->
+                                                if (tab == MainTab.TOOLS && selectedTab != MainTab.TOOLS) {
+                                                    showSmartTools = false
+                                                }
+                                                vm.selectTab(tab)
+                                            }
                                         )
                                     }
                                 }
