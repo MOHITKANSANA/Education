@@ -62,6 +62,7 @@ fun AuthSignUpScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
     var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val ext = LocalSuperEduColors.current
@@ -307,28 +308,52 @@ fun AuthSignUpScreen(
                             autoSignInJob = null
                             errorMsg = null
                         },
+                        onStatusUpdate = { status ->
+                            statusMsg = status
+                        },
                         onAuthSuccess = { signedInUser ->
                             errorMsg = null
+                            statusMsg = null
                             onAuthSuccess(signedInUser)
                         },
                         onAuthError = { msg ->
+                            statusMsg = null
                             errorMsg = msg
                         },
                     )
 
-                    if (errorMsg != null && firebaseReady) {
+                    if (!statusMsg.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = RoseAlert.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, RoseAlert.copy(alpha = 0.45f)),
+                            color = ElectricCyan.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = statusMsg.orEmpty(),
+                                fontFamily = DevanagariFontFamily,
+                                fontSize = 12.sp,
+                                color = ElectricCyan,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (!errorMsg.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = RoseAlert.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, RoseAlert.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = errorMsg.orEmpty(),
-                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = DevanagariFontFamily,
+                                fontSize = 12.sp,
                                 color = RoseAlert,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     }

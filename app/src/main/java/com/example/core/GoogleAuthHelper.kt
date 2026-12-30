@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -30,6 +31,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import androidx.lifecycle.lifecycleScope
 import com.example.ui.theme.AmberFire
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.SaffronGold
@@ -88,21 +90,29 @@ private fun readAppSigningSha1(context: Context): String? = runCatching {
 }.getOrNull()
 
 private fun formatFriendlyAuthError(context: Context, error: Throwable): String {
-    val raw = error.localizedMessage ?: error.message ?: error::class.java.simpleName
+    val typeTag = (error as? GetCredentialException)?.type ?: error::class.java.simpleName
+    val raw = error.localizedMessage ?: error.message ?: "Unknown error"
     val lower = raw.lowercase()
+    val sha1 = readAppSigningSha1(context) ?: "unknown"
     return when {
         error is NoCredentialException || "no credentials" in lower ->
-            "इस फोन में कोई Google account उपलब्ध नहीं मिला। Settings → Accounts में Google account जोड़ें या Play Services अपडेट करें।\n($raw)"
-        "28444" in raw || "developer" in lower || "10:" in raw || "sha" in lower -> {
-            val sha1 = readAppSigningSha1(context) ?: "unknown"
-            "SHA-1 / OAuth setup mismatch! Firebase me ye SHA-1 add karein ya debug.keystore.base64 ke saath APK rebuild karein:\nSHA-1: $sha1\n($raw)"
-        }
+            "Google account नहीं मिला। Settings → Accounts में Google account जोड़ें।\n[$typeTag] $raw"
+        "28444" in raw || "developer" in lower || "10:" in raw || "sha" in lower || "reauth" in lower ->
+            "OAuth / SHA-1 error!\nSHA-1: $sha1\n[$typeTag] $raw"
         "network" in lower || "unable to resolve host" in lower ->
-            "Internet connection check karein aur dubara try karein.\n($raw)"
+            "Internet connection check karein aur dubara try karein.\n[$typeTag] $raw"
         "app check" in lower || "attestation" in lower ->
-            "Firebase App Check blocked sign-in: $raw"
-        else -> "Sign-in error: $raw"
+            "Firebase App Check blocked sign-in.\n[$typeTag] $raw"
+        else ->
+            "[$typeTag] $raw\nSHA-1: $sha1"
     }
+}
+
+private fun isPureUserDismiss(error: GetCredentialCancellationException): Boolean {
+    val msg = (error.message ?: "").lowercase()
+    if (msg.isBlank()) return false
+    return ("cancelled by the user" in msg || "canceled by the user" in msg || "user cancel" in msg) &&
+        "28444" !in msg && "developer" !in msg && "reauth" !in msg && "sha" !in msg && "16" !in msg
 }
 
 /**
@@ -183,17 +193,18 @@ fun attemptAutoSignIn(
     }
 }
 
-// 2. Interactive Google Sign-In Flow with automatic GetGoogleIdOption fallback for ColorOS/OEM devices
+// 2. Interactive Google Sign-In Flow using Activity lifecycleScope (survives recomposition) + full diagnostics
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
     onAuthSuccess: (FirebaseUser) -> Unit,
     onAuthError: (String) -> Unit,
+    onStatusUpdate: (String) -> Unit = {},
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {},
+    onAuthCancelled: (String?) -> Unit = {},
 ) {
     if (FirebaseApp.getApps(context).isEmpty()) {
-        onAuthError("इस APK में Firebase config (app/google-services.json) नहीं है। कृपया GitHub पर latest code push करके नया APK build करें।")
+        onAuthError("इस APK में Firebase config (app/google-services.json) नहीं है। GitHub पर latest code push करके नया APK build करें।")
         return
     }
     val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
@@ -209,6 +220,9 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In client ID missing (default_web_client_id). Rebuild APK with app/google-services.json.")
         return
     }
+
+    // Use Activity's lifecycleScope so recomposition or dialog transition cannot cancel sign-in mid-flight
+    val launchScope = (activity as? ComponentActivity)?.lifecycleScope ?: scope
 
     val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(
@@ -226,17 +240,25 @@ fun onGoogleSignInClicked(
         )
         .build()
 
-    scope.launch {
+    launchScope.launch {
         try {
+            onStatusUpdate("Google account picker khul raha hai...")
             val cred = try {
                 credentialManager.getCredential(activity, primaryRequest).credential
             } catch (e: GetCredentialCancellationException) {
-                throw e
+                if (isPureUserDismiss(e)) {
+                    throw e
+                }
+                Log.w(AUTH_TAG, "Primary SignInWithGoogleOption returned cancel/error (${e.message}), trying fallback")
+                onStatusUpdate("Trying alternate Google Sign-In...")
+                credentialManager.getCredential(activity, fallbackRequest).credential
             } catch (e: GetCredentialException) {
-                Log.w(AUTH_TAG, "Primary SignInWithGoogleOption failed (${e.message}), trying GoogleIdOption fallback")
+                Log.w(AUTH_TAG, "Primary SignInWithGoogleOption failed (${e.type}: ${e.message}), trying fallback")
+                onStatusUpdate("Trying alternate Google Sign-In...")
                 credentialManager.getCredential(activity, fallbackRequest).credential
             }
 
+            onStatusUpdate("Google ID mil gaya, Firebase verify ho raha hai...")
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
                 val token = googleCred.idToken
@@ -247,18 +269,25 @@ fun onGoogleSignInClicked(
                     result.user ?: Firebase.auth.currentUser
                 }
                 if (user != null) {
+                    onStatusUpdate("Login successful! Opening Home...")
                     onAuthSuccess(user)
                 } else {
-                    onAuthError("Sign-in succeeded but user session could not be created. Please try again.")
+                    onAuthError("Firebase ne sign-in accept kiya par user session null aaya. App restart karke try karein.")
                 }
             } else {
-                onAuthError("Unexpected credential type received: ${cred.type}")
+                onAuthError("Unexpected credential type: ${cred.type}")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            Log.w(AUTH_TAG, "Google Sign-In cancelled: ${e.type} / ${e.message}", e)
+            val detail = if (isPureUserDismiss(e)) {
+                "Sign-in cancel hua (${e.message}). Dubara try karein."
+            } else {
+                formatFriendlyAuthError(context, e)
+            }
+            onAuthCancelled(detail)
         } catch (e: CancellationException) {
-            throw e
+            Log.w(AUTH_TAG, "Sign-in coroutine cancelled", e)
+            onAuthCancelled("Sign-in process beech me ruk gaya. Dubara try karein.")
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onAuthError(formatFriendlyAuthError(context, e))
@@ -290,6 +319,7 @@ fun signOutGoogle(
 fun GoogleSignInButton(
     onAuthSuccess: (FirebaseUser) -> Unit,
     onAuthError: (String) -> Unit,
+    onStatusUpdate: (String?) -> Unit = {},
     onBeforeLaunch: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -303,19 +333,31 @@ fun GoogleSignInButton(
             if (!isLoading) {
                 onBeforeLaunch()
                 isLoading = true
+                onStatusUpdate("Starting Google Sign-In...")
                 onGoogleSignInClicked(
                     context = context,
                     credentialManager = credentialManager,
                     onAuthSuccess = { user ->
                         isLoading = false
+                        onStatusUpdate(null)
                         onAuthSuccess(user)
                     },
                     onAuthError = { msg ->
                         isLoading = false
+                        onStatusUpdate(null)
                         onAuthError(msg)
                     },
+                    onStatusUpdate = { status ->
+                        onStatusUpdate(status)
+                    },
                     scope = scope,
-                    onAuthCancelled = { isLoading = false },
+                    onAuthCancelled = { reason ->
+                        isLoading = false
+                        onStatusUpdate(null)
+                        if (!reason.isNullOrBlank()) {
+                            onAuthError(reason)
+                        }
+                    },
                 )
             }
         },
