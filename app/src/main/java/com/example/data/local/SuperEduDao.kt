@@ -243,6 +243,9 @@ interface SuperEduDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPdfResources(items: List<PdfResourceEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPdfResource(item: PdfResourceEntity): Long
+
     @Query("UPDATE pdf_library SET isDownloaded = :downloaded WHERE id = :id")
     suspend fun setPdfDownloaded(id: Long, downloaded: Boolean)
 

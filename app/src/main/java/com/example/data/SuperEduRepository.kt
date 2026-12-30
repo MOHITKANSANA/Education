@@ -375,6 +375,11 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     suspend fun toggleTrackItem(id: Long, selected: Boolean) = dao.setTrackItemSelected(id, selected)
 
     // PDF Library
+    suspend fun savePdfResource(item: PdfResourceEntity): PdfResourceEntity {
+        val id = dao.insertPdfResource(item)
+        return item.copy(id = id)
+    }
+
     suspend fun markPdfDownloaded(id: Long) {
         dao.setPdfDownloaded(id, true)
         addXpAndMinutes(10)

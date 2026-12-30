@@ -31,7 +31,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.data.ai.AiTrickCard
+import com.example.data.local.BatchEntity
 import com.example.data.local.CustomTrackItemEntity
+import com.example.data.local.LectureEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.VocabCardEntity
 import com.example.ui.components.GlassCard
@@ -39,6 +45,8 @@ import com.example.ui.components.ShimmerBox
 import com.example.ui.components.bounceClick
 import com.example.ui.theme.*
 import com.example.viewmodel.AiQuizUiState
+import com.example.viewmodel.AiTrickUiState
+import com.example.viewmodel.SavedTrickItem
 import com.example.viewmodel.ToolDestination
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -51,13 +59,26 @@ fun ToolsHubScreen(
     vocabCards: List<VocabCardEntity>,
     questions: List<QuestionEntity>,
     customTrackItems: List<CustomTrackItemEntity>,
+    batches: List<BatchEntity> = emptyList(),
+    lectures: List<LectureEntity> = emptyList(),
+    enrolledBatchIds: Set<Long> = emptySet(),
+    customCourseLectureIds: Set<Long> = emptySet(),
     aiQuizState: AiQuizUiState,
+    aiTrickState: AiTrickUiState = AiTrickUiState.Idle,
+    savedTricks: List<SavedTrickItem> = emptyList(),
     activeExamTitle: String = "RPSC RAS",
     onCheckLiveOpponent: suspend (String) -> String? = { null },
     onCancelWaitingMatch: () -> Unit = {},
     onNavigate: (ToolDestination) -> Unit,
     onToggleVocabMastered: (VocabCardEntity) -> Unit,
     onToggleTrackItem: (CustomTrackItemEntity) -> Unit,
+    onToggleEnrollBatch: (BatchEntity) -> Unit = {},
+    onToggleCustomCourseLecture: (Long) -> Unit = {},
+    onPlayLecture: (LectureEntity) -> Unit = {},
+    onOpenCopyChecker: () -> Unit = {},
+    onGenerateAiTricks: (String, String, String) -> Unit = { _, _, _ -> },
+    onSaveAiTrick: (String, AiTrickCard) -> Unit = { _, _ -> },
+    onDeleteSavedTrick: (SavedTrickItem) -> Unit = {},
     onRewardXp: (Int, Int) -> Unit,
     onTriggerConfetti: () -> Unit,
     onGenerateAiTest: (String, String, Int, String) -> Unit,
@@ -77,7 +98,11 @@ fun ToolsHubScreen(
     }
 
     when (destination) {
-        ToolDestination.HUB -> ToolsMenuGrid(onNavigate = onNavigate, onBackToCharts = onBackToCharts)
+        ToolDestination.HUB -> ToolsMenuGrid(
+            onNavigate = onNavigate,
+            onOpenCopyChecker = onOpenCopyChecker,
+            onBackToCharts = onBackToCharts
+        )
         ToolDestination.SPEED_MATHS -> SpeedMathsWorkoutScreen(
             onBack = { onNavigate(ToolDestination.HUB) },
             onFinished = { xp -> onRewardXp(xp, 10); onTriggerConfetti() }
@@ -101,9 +126,14 @@ fun ToolsHubScreen(
         )
         ToolDestination.RANK_CALC -> RankCalculatorScreen(onBack = { onNavigate(ToolDestination.HUB) })
         ToolDestination.COURSE_BUILDER -> CustomCourseBuilderScreen(
-            items = customTrackItems,
+            batches = batches,
+            lectures = lectures,
+            enrolledBatchIds = enrolledBatchIds,
+            customCourseLectureIds = customCourseLectureIds,
             onBack = { onNavigate(ToolDestination.HUB) },
-            onToggleItem = onToggleTrackItem
+            onToggleEnrollBatch = onToggleEnrollBatch,
+            onToggleSelectLecture = onToggleCustomCourseLecture,
+            onPlayLecture = onPlayLecture
         )
         ToolDestination.AI_TEST_GEN -> AiTestGeneratorScreen(
             uiState = aiQuizState,
@@ -116,22 +146,32 @@ fun ToolsHubScreen(
                 onNavigate(ToolDestination.CHALLENGER)
             }
         )
+        ToolDestination.TRICK_MAKER -> AiTrickMakerScreen(
+            uiState = aiTrickState,
+            savedTricks = savedTricks,
+            onBack = { onNavigate(ToolDestination.HUB) },
+            onGenerate = onGenerateAiTricks,
+            onSaveTrick = onSaveAiTrick,
+            onDeleteSavedTrick = onDeleteSavedTrick
+        )
     }
 }
 
 @Composable
 private fun ToolsMenuGrid(
     onNavigate: (ToolDestination) -> Unit,
+    onOpenCopyChecker: () -> Unit = {},
     onBackToCharts: (() -> Unit)? = null
 ) {
     val ext = LocalSuperEduColors.current
     val cards = listOf(
-        Triple(ToolDestination.SPEED_MATHS, "Speed Maths Workout" to "Configure +, −, ×, x², x³, √ • Live Combo Timer", listOf(SaffronGold, AmberFire) to Icons.Filled.Bolt),
-        Triple(ToolDestination.VOCAB, "PYQ Vocab Booster" to "3D Flashcards • Hindi Meaning • Audio Speak", listOf(ElectricCyan, RoyalBlue) to Icons.Filled.RecordVoiceOver),
-        Triple(ToolDestination.CHALLENGER, "Challenger Drill (1v1)" to "Radar Matchmaking • Live Split Scoreboard", listOf(GradientRose, CyberViolet) to Icons.Filled.SportsEsports),
-        Triple(ToolDestination.RANK_CALC, "Rank Calculator" to "Scan URL / Score • Category Expected Rank Graph", listOf(RoyalBlueLight, RoyalBlue) to Icons.Filled.BarChart),
-        Triple(ToolDestination.COURSE_BUILDER, "Custom Course Builder" to "Pick Chapters & Favorite Teachers", listOf(TealGlow, EmeraldDark) to Icons.Filled.Extension),
-        Triple(ToolDestination.AI_TEST_GEN, "AI Test Generator" to "Powered by Gemini • Instant Quiz / OMR", listOf(CyberViolet, MagentaPulse) to Icons.Filled.AutoAwesome)
+        Triple(ToolDestination.TRICK_MAKER, "AI Trick Maker (Gemini)" to "Funny Hindi Tricks • Acronyms • Voice Speak • Vault", listOf(Color(0xFF9333EA), Color(0xFFEC4899), Color(0xFFF59E0B)) to Icons.Filled.Psychology),
+        Triple(ToolDestination.COURSE_BUILDER, "Personal Course Builder" to "Pick Live Batches, Videos & PDFs • Saved Forever", listOf(Color(0xFF0D9488), Color(0xFF06B6D4), Color(0xFF2563EB)) to Icons.Filled.VideoLibrary),
+        Triple(ToolDestination.AI_TEST_GEN, "AI Test Generator" to "Powered by Gemini • Instant Quiz / OMR / 1v1", listOf(Color(0xFF6D28D9), Color(0xFFDB2777)) to Icons.Filled.AutoAwesome),
+        Triple(ToolDestination.SPEED_MATHS, "Speed Maths Workout" to "Configure +, −, ×, x², x³, √ • Live Combo Timer", listOf(Color(0xFFEA580C), Color(0xFFFACC15)) to Icons.Filled.Bolt),
+        Triple(ToolDestination.VOCAB, "PYQ Vocab Booster" to "3D Flashcards • Hindi Meaning • Audio Speak", listOf(Color(0xFF0284C7), Color(0xFF22D3EE)) to Icons.Filled.RecordVoiceOver),
+        Triple(ToolDestination.CHALLENGER, "Challenger Drill (1v1)" to "Radar Matchmaking • Live Split Scoreboard", listOf(Color(0xFFBE123C), Color(0xFF7C3AED)) to Icons.Filled.SportsEsports),
+        Triple(ToolDestination.RANK_CALC, "Rank Calculator" to "Scan URL / Score • Category Expected Rank Graph", listOf(Color(0xFF1D4ED8), Color(0xFF10B981)) to Icons.Filled.BarChart)
     )
 
     LazyColumn(
@@ -155,9 +195,57 @@ private fun ToolsMenuGrid(
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Smart Tools Hub", style = MaterialTheme.typography.headlineMedium)
-                Text("SUPER RAS Power Suite • Interactive Daily Drills & AI Utilities", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Color(0xFFBE185D), Color(0xFFD97706))))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("🚀 SUPER RAS AI & Smart Suite", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text("AI Copy Checker • AI Trick Maker • Live Course Builder • 1v1 Drills", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
+                }
+            }
+        }
+        // Highlighted #1 AI Copy Checker (Red-Pen) Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().bounceClick(onClick = onOpenCopyChecker).testTag("tool_ai_copy_checker"),
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.5.dp, Color(0xFFFDE047).copy(alpha = 0.65f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF991B1B), Color(0xFFDC2626), Color(0xFFF97316))))
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.EditNote, contentDescription = "AI Copy Checker", tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("AI Copy Checker (Red-Pen)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Surface(shape = RoundedCornerShape(50), color = Color(0xFFFDE047)) {
+                                Text("NEW", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF450A0A), modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                            }
+                        }
+                        Text("RAS Mains Copy Upload → Gemini Red-Pen Marks + Scorecard", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f))
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
+                }
             }
         }
         items(cards) { (dest, textPair, stylePair) ->
@@ -167,7 +255,7 @@ private fun ToolsMenuGrid(
                 modifier = Modifier.fillMaxWidth().bounceClick { onNavigate(dest) }.testTag("tool_${dest.name.lowercase()}"),
                 shape = RoundedCornerShape(22.dp),
                 color = Color.Transparent,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().background(Brush.horizontalGradient(gradient)).padding(18.dp),
@@ -175,14 +263,14 @@ private fun ToolsMenuGrid(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Box(
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.size(50.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(26.dp))
+                        Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(27.dp))
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f))
                     }
                     Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
                 }
@@ -975,48 +1063,205 @@ private fun StatPill(label: String, value: String, color: Color) {
     }
 }
 
-// 5. CUSTOM COURSE BUILDER
+// 5. LIVE PERSONAL COURSE BUILDER (Real Batches + Real Videos + Persistent Enrollment!)
 @Composable
 private fun CustomCourseBuilderScreen(
-    items: List<CustomTrackItemEntity>,
+    batches: List<BatchEntity>,
+    lectures: List<LectureEntity>,
+    enrolledBatchIds: Set<Long>,
+    customCourseLectureIds: Set<Long>,
     onBack: () -> Unit,
-    onToggleItem: (CustomTrackItemEntity) -> Unit
+    onToggleEnrollBatch: (BatchEntity) -> Unit,
+    onToggleSelectLecture: (Long) -> Unit,
+    onPlayLecture: (LectureEntity) -> Unit
 ) {
-    val selectedCount = items.count { it.isSelected }
+    var filterMode by remember { mutableStateOf("All") } // All, MyPicks, Free, or Batch ID
+    var selectedBatchFilter by remember { mutableStateOf<Long?>(null) }
     val ext = LocalSuperEduColors.current
+
+    val enrolledBatches = remember(batches, enrolledBatchIds) {
+        batches.filter { it.isEnrolled || it.id in enrolledBatchIds }
+    }
+    val mySelectedLectures = remember(lectures, customCourseLectureIds) {
+        lectures.filter { it.id in customCourseLectureIds }
+    }
+    val filteredLectures = remember(lectures, filterMode, selectedBatchFilter, customCourseLectureIds) {
+        lectures.filter { lec ->
+            when {
+                selectedBatchFilter != null -> lec.batchId == selectedBatchFilter
+                filterMode == "MyPicks" -> lec.id in customCourseLectureIds
+                filterMode == "Free" -> lec.batchId == 0L
+                else -> true
+            }
+        }
+    }
+    val estMinutes = mySelectedLectures.sumOf { it.durationSec } / 60
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { ToolTopBar("🧩 Custom Course Builder", onBack) }
+        item { ToolTopBar("🎓 Personal Course Builder", onBack) }
+
+        // Colorful Persistent Study Dashboard
         item {
-            Box(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(TealGlow, RoyalBlue))).padding(16.dp)
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Your Personal Study Track", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("$selectedCount modules selected • Est. ${selectedCount * 6} hours to mastery", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Color(0xFF0F766E), Color(0xFF0284C7), Color(0xFF7C3AED))))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "My Enrolled & Custom Study Course",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                    Text(
+                        "${enrolledBatches.size} Enrolled Courses • ${mySelectedLectures.size} Selected Videos (~${estMinutes}m) • Saved permanently!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.92f)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
+                            Text("✓ Ek Baar Enroll = Always Saved", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
+                    }
                 }
             }
         }
-        items(items, key = { it.id }) { item ->
-            GlassCard(
-                cornerRadius = 16.dp,
-                borderColor = if (item.isSelected) EmeraldNeon else ext.glassBorder,
-                onClick = { onToggleItem(item) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
+
+        // Section 1: Real Live Courses / Batches
+        if (batches.isNotEmpty()) {
+            item {
+                Text("1. Enroll in Courses (Free • Live Batches)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = SaffronGold)
+            }
+            item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Checkbox(checked = item.isSelected, onCheckedChange = { onToggleItem(item) })
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("${item.category} • ${item.teacherName}", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                    batches.forEachIndexed { idx, batch ->
+                        val isEnrolled = batch.isEnrolled || batch.id in enrolledBatchIds
+                        val count = lectures.count { it.batchId == batch.id }
+                        val grad = when (idx % 4) {
+                            0 -> listOf(Color(0xFF1D4ED8), Color(0xFF06B6D4))
+                            1 -> listOf(Color(0xFFBE185D), Color(0xFFF97316))
+                            2 -> listOf(Color(0xFF6D28D9), Color(0xFFEC4899))
+                            else -> listOf(Color(0xFF047857), Color(0xFF10B981))
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(if (isEnrolled) 2.dp else 1.dp, if (isEnrolled) EmeraldNeon else Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier.width(235.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.background(Brush.linearGradient(grad)).padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(batch.targetExam, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFEF08A))
+                                Text(batch.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("$count Lectures • ${batch.teacherName}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.88f), maxLines = 1)
+                                Button(
+                                    onClick = { onToggleEnrollBatch(batch) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isEnrolled) Color(0xFF052E16) else Color.White,
+                                        contentColor = if (isEnrolled) EmeraldNeon else Color(0xFF0F172A)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(if (isEnrolled) Icons.Filled.CheckCircle else Icons.Filled.AddTask, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(if (isEnrolled) "Enrolled ✓" else "Enroll Free", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 2: Pick Specific Videos & PDFs
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("2. Select Videos / PDFs for Your Course", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = ElectricCyan)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(selected = filterMode == "All" && selectedBatchFilter == null, onClick = { filterMode = "All"; selectedBatchFilter = null }, label = { Text("All (${lectures.size})") })
+                    FilterChip(selected = filterMode == "MyPicks", onClick = { filterMode = "MyPicks"; selectedBatchFilter = null }, label = { Text("My Picks (${mySelectedLectures.size})") })
+                    FilterChip(selected = filterMode == "Free", onClick = { filterMode = "Free"; selectedBatchFilter = null }, label = { Text("Free Open (${lectures.count { it.batchId == 0L }})") })
+                    batches.forEach { b ->
+                        FilterChip(
+                            selected = selectedBatchFilter == b.id,
+                            onClick = { selectedBatchFilter = if (selectedBatchFilter == b.id) null else b.id },
+                            label = { Text(b.title.take(16), maxLines = 1) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (filteredLectures.isEmpty()) {
+            item {
+                GlassCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Is filter me koi video nahi hai. Admin panel se naye videos/PDFs jodein ya 'All' select karein!",
+                        fontFamily = DevanagariFontFamily,
+                        color = ext.subtleText,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(filteredLectures, key = { it.id }) { lecture ->
+                val isPicked = lecture.id in customCourseLectureIds
+                val batchName = if (lecture.batchId == 0L) "Free Open" else batches.find { it.id == lecture.batchId }?.title ?: "Course"
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    borderColor = if (isPicked) EmeraldNeon else ext.glassBorder,
+                    onClick = { onToggleSelectLecture(lecture.id) },
+                    modifier = Modifier.fillMaxWidth().testTag("course_builder_lecture_${lecture.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Checkbox(checked = isPicked, onCheckedChange = { onToggleSelectLecture(lecture.id) })
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(6.dp), color = if (lecture.batchId == 0L) EmeraldNeon.copy(alpha = 0.2f) else RoyalBlue.copy(alpha = 0.2f)) {
+                                    Text(batchName.take(18), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (lecture.batchId == 0L) EmeraldNeon else ElectricCyan, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                }
+                                if (lecture.youtubeId.isNotBlank() || lecture.videoUrl.isNotBlank()) {
+                                    Text("🎥 YT", fontSize = 10.sp, color = RoseAlert, fontWeight = FontWeight.Bold)
+                                }
+                                if (lecture.pdfUrl.isNotBlank()) {
+                                    Text("📄 PDF", fontSize = 10.sp, color = SaffronGold, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text(lecture.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("${lecture.chapterName} • ${lecture.teacherName}", style = MaterialTheme.typography.labelSmall, color = ext.subtleText, maxLines = 1)
+                        }
+                        FilledIconButton(
+                            onClick = { onPlayLecture(lecture) },
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = EmeraldNeon)
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Study Video", tint = Color(0xFF052E16))
+                        }
                     }
                 }
             }

@@ -73,6 +73,7 @@ import com.example.viewmodel.AppScreen
 import com.example.viewmodel.EXAM_CATALOG
 import com.example.viewmodel.MainTab
 import com.example.viewmodel.MainViewModel
+import com.example.viewmodel.ToolDestination
 import kotlinx.coroutines.launch
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -310,6 +311,10 @@ private fun SuperEduApp(
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val stats by vm.stats.collectAsStateWithLifecycle()
     val customTrackItems by vm.customTrackItems.collectAsStateWithLifecycle()
+    val enrolledBatchIds by vm.enrolledBatchIds.collectAsStateWithLifecycle()
+    val customCourseLectureIds by vm.customCourseLectureIds.collectAsStateWithLifecycle()
+    val aiTrickState by vm.aiTrickState.collectAsStateWithLifecycle()
+    val savedTricks by vm.savedTricks.collectAsStateWithLifecycle()
     val pdfLibrary by vm.pdfLibrary.collectAsStateWithLifecycle()
     val omrTests by vm.omrTests.collectAsStateWithLifecycle()
     val publishedOmrTests by vm.publishedOmrTests.collectAsStateWithLifecycle()
@@ -546,11 +551,22 @@ private fun SuperEduApp(
                                                 onClick = { vm.selectTab(MainTab.BATCHES); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("RAS Red-Pen Mains AI") },
+                                                label = { Text("RAS Red-Pen Copy Checker") },
                                                 icon = { Icon(Icons.Filled.EditNote, contentDescription = null, tint = Color(0xFFDC2626)) },
                                                 selected = false,
                                                 onClick = { vm.setShowMainsEval(true); drawerScope.launch { drawerState.close() } },
                                                 modifier = Modifier.testTag("drawer_mains_eval_btn")
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("AI Trick Maker (Gemini)") },
+                                                icon = { Icon(Icons.Filled.Psychology, contentDescription = null, tint = Color(0xFFEC4899)) },
+                                                selected = selectedTab == MainTab.TOOLS && showSmartTools && toolDestination == ToolDestination.TRICK_MAKER,
+                                                onClick = {
+                                                    showSmartTools = true
+                                                    vm.openTool(ToolDestination.TRICK_MAKER)
+                                                    drawerScope.launch { drawerState.close() }
+                                                },
+                                                modifier = Modifier.testTag("drawer_trick_maker_btn")
                                             )
                                             NavigationDrawerItem(
                                                 label = { Text("Pink OMR Studio (Live)") },
@@ -673,13 +689,14 @@ private fun SuperEduApp(
                                             MainTab.BATCHES -> BatchesScreen(
                                                 batches = batches,
                                                 lectures = lectures,
+                                                enrolledBatchIds = enrolledBatchIds,
                                                 onSelectLecture = vm::requestPlayLecture,
                                                 onToggleEnroll = vm::toggleBatchEnrollment,
                                                 isAdmin = vm.isRuntimeAdmin,
                                                 onOpenAdminCms = { vm.setShowAdminPanel(true) },
                                                 onSaveBatch = vm::adminSaveBatch,
                                                 onDeleteBatch = vm::adminDeleteBatch,
-                                                onSaveLecture = { l -> vm.adminSaveLecture(l) },
+                                                onSaveLecture = { l, addPdf -> vm.adminSaveLecture(l, alsoAddFreePdfToLibrary = addPdf) },
                                                 onDeleteLecture = vm::adminDeleteLecture
                                             )
                                             MainTab.TOOLS -> {
@@ -687,6 +704,11 @@ private fun SuperEduApp(
                                                     FlowchartsStudioScreen(
                                                         isAdmin = vm.isRuntimeAdmin,
                                                         onSwitchToTools = { showSmartTools = true },
+                                                        onOpenCopyChecker = { vm.setShowMainsEval(true) },
+                                                        onOpenTrickMaker = {
+                                                            showSmartTools = true
+                                                            vm.openTool(ToolDestination.TRICK_MAKER)
+                                                        },
                                                         onShowToast = vm::showToast
                                                     )
                                                 } else {
@@ -695,13 +717,26 @@ private fun SuperEduApp(
                                                         vocabCards = vocabCards,
                                                         questions = questions,
                                                         customTrackItems = customTrackItems,
+                                                        batches = batches,
+                                                        lectures = lectures,
+                                                        enrolledBatchIds = enrolledBatchIds,
+                                                        customCourseLectureIds = customCourseLectureIds,
                                                         aiQuizState = aiQuizState,
+                                                        aiTrickState = aiTrickState,
+                                                        savedTricks = savedTricks,
                                                         activeExamTitle = activeExam.title,
                                                         onCheckLiveOpponent = vm::checkLiveOpponent,
                                                         onCancelWaitingMatch = vm::cancelWaitingMatch,
                                                         onNavigate = vm::openTool,
                                                         onToggleVocabMastered = vm::toggleVocabMastered,
                                                         onToggleTrackItem = vm::toggleTrackItem,
+                                                        onToggleEnrollBatch = vm::toggleBatchEnrollment,
+                                                        onToggleCustomCourseLecture = vm::toggleCustomCourseLecture,
+                                                        onPlayLecture = vm::requestPlayLecture,
+                                                        onOpenCopyChecker = { vm.setShowMainsEval(true) },
+                                                        onGenerateAiTricks = vm::generateAiTricks,
+                                                        onSaveAiTrick = vm::saveTrickCard,
+                                                        onDeleteSavedTrick = vm::deleteSavedTrick,
                                                         onRewardXp = vm::rewardXp,
                                                         onTriggerConfetti = vm::triggerConfetti,
                                                         onGenerateAiTest = vm::generateAiTest,

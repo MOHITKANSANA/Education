@@ -5,9 +5,13 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.SuperEduRepository
+import com.example.data.ai.AiTrickCard
+import com.example.data.ai.AiTrickResult
 import com.example.data.ai.MainsPaperQuestion
 import com.example.data.ai.RajasthanVisualInsight
 import com.example.data.ai.SuperEduAiRepository
+import org.json.JSONArray
+import org.json.JSONObject
 import com.example.data.cloud.CloudChatMessage
 import com.example.data.cloud.CloudMainsScorecard
 import com.example.data.cloud.CloudUserProfile
@@ -45,7 +49,8 @@ enum class ToolDestination {
     CHALLENGER,
     RANK_CALC,
     COURSE_BUILDER,
-    AI_TEST_GEN
+    AI_TEST_GEN,
+    TRICK_MAKER
 }
 
 enum class PlayerEngineMode(val title: String, val shortLabel: String, val subtitle: String) {
@@ -75,6 +80,23 @@ sealed interface MainsEvalUiState {
     data class Success(val scorecard: MainsScorecardEntity) : MainsEvalUiState
     data class Error(val message: String) : MainsEvalUiState
 }
+
+sealed interface AiTrickUiState {
+    data object Idle : AiTrickUiState
+    data object Loading : AiTrickUiState
+    data class Success(val result: AiTrickResult) : AiTrickUiState
+    data class Error(val message: String) : AiTrickUiState
+}
+
+data class SavedTrickItem(
+    val topic: String,
+    val title: String,
+    val shortTrick: String,
+    val breakdown: List<String>,
+    val explanation: String,
+    val examTip: String,
+    val savedAt: Long = System.currentTimeMillis()
+)
 
 sealed interface CloudUiState<out T> {
     data object Loading : CloudUiState<Nothing>
@@ -191,6 +213,18 @@ class MainViewModel(
     val pdfLibrary: StateFlow<List<PdfResourceEntity>> = repository.pdfLibrary.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
+
+    val enrolledBatchIds: StateFlow<Set<Long>> = themePrefs.enrolledBatchIds.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet()
+    )
+
+    val customCourseLectureIds: StateFlow<Set<Long>> = themePrefs.customCourseLectureIds.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet()
+    )
+
+    val savedTricks: StateFlow<List<SavedTrickItem>> = themePrefs.savedTricksJson
+        .map { raw -> parseSavedTricksJson(raw) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val omrTests: StateFlow<List<OmrTestEntity>> = repository.omrTests.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
@@ -359,6 +393,9 @@ class MainViewModel(
     private val _rajVisualError = MutableStateFlow<String?>(null)
     val rajVisualError: StateFlow<String?> = _rajVisualError.asStateFlow()
 
+    private val _aiTrickState = MutableStateFlow<AiTrickUiState>(AiTrickUiState.Idle)
+    val aiTrickState: StateFlow<AiTrickUiState> = _aiTrickState.asStateFlow()
+
     // Backup preview
     private val _backupJsonPreview = MutableStateFlow("")
     val backupJsonPreview: StateFlow<String> = _backupJsonPreview.asStateFlow()
@@ -405,18 +442,33 @@ class MainViewModel(
                         _selectedExamId.value = cloudList.first()
                         themePrefs.setSelectedExams(cloudList)
                     }
-                    // Restore enrolled batches from cloud
-                    val enrolledIds = cloud.enrolledBatchIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
-                    if (enrolledIds.isNotEmpty()) {
+                    // Restore enrolled batches from BOTH DataStore & Cloud (never loses local enrollments)
+                    val cloudEnrolled = cloud.enrolledBatchIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
+                    val localEnrolled = themePrefs.enrolledBatchIds.first()
+                    val mergedEnrolled = cloudEnrolled + localEnrolled
+                    if (mergedEnrolled.isNotEmpty()) {
+                        themePrefs.setEnrolledBatchIds(mergedEnrolled)
                         repository.batches.first().forEach { b ->
-                            if (b.id in enrolledIds && !b.isEnrolled) {
+                            if (b.id in mergedEnrolled && !b.isEnrolled) {
                                 repository.setBatchEnrolled(b.id, true)
                             }
+                        }
+                        if (localEnrolled.isNotEmpty() && !cloudEnrolled.containsAll(localEnrolled)) {
+                            cloudRepo.updateEnrolledBatches(mergedEnrolled.sorted().joinToString(","))
                         }
                     }
                 }
             }.onFailure { err ->
                 Log.w("MainViewModel", "Initial cloud profile sync deferred: ${err.message}")
+            }
+            // Also enforce persisted local enrollments immediately even offline
+            val offlineEnrolled = themePrefs.enrolledBatchIds.first()
+            if (offlineEnrolled.isNotEmpty()) {
+                repository.batches.first().forEach { b ->
+                    if (b.id in offlineEnrolled && !b.isEnrolled) {
+                        repository.setBatchEnrolled(b.id, true)
+                    }
+                }
             }
         }
 
@@ -738,19 +790,37 @@ class MainViewModel(
     }
 
     fun toggleBatchEnrollment(batch: BatchEntity) {
-        val next = !batch.isEnrolled
+        val currentLocal = enrolledBatchIds.value
+        val currentlyEnrolled = batch.isEnrolled || batch.id in currentLocal
+        val next = !currentlyEnrolled
         viewModelScope.launch {
             repository.setBatchEnrolled(batch.id, next)
-            val enrolledCsv = repository.batches.first()
-                .filter { if (it.id == batch.id) next else it.isEnrolled }
-                .joinToString(",") { it.id.toString() }
-            cloudRepo.updateEnrolledBatches(enrolledCsv)
+            val updatedSet = (themePrefs.enrolledBatchIds.first() +
+                repository.batches.first().filter { it.isEnrolled }.map { it.id }.toSet()).toMutableSet()
+            if (next) updatedSet.add(batch.id) else updatedSet.remove(batch.id)
+            themePrefs.setEnrolledBatchIds(updatedSet)
+            cloudRepo.updateEnrolledBatches(updatedSet.sorted().joinToString(","))
             if (next) {
                 triggerConfetti()
-                showToast("Enrolled FREE in ${batch.title}!")
+                showToast("✓ Enrolled FREE in ${batch.title} (Saved permanently!)")
             } else {
                 showToast("Unenrolled from ${batch.title}")
             }
+        }
+    }
+
+    fun toggleCustomCourseLecture(lectureId: Long) {
+        viewModelScope.launch {
+            val current = themePrefs.customCourseLectureIds.first().toMutableSet()
+            val added = if (lectureId in current) {
+                current.remove(lectureId)
+                false
+            } else {
+                current.add(lectureId)
+                true
+            }
+            themePrefs.setCustomCourseLectureIds(current)
+            showToast(if (added) "Added to My Personal Course ✓" else "Removed from My Course")
         }
     }
 
@@ -1193,6 +1263,115 @@ class MainViewModel(
         }
     }
 
+    // AI Trick Maker (Gemini Mnemonics & Shortcuts)
+    fun generateAiTricks(topic: String, examTag: String, style: String) {
+        val cleanTopic = topic.trim()
+        if (cleanTopic.isBlank()) {
+            _aiTrickState.value = AiTrickUiState.Error("Please enter a topic first (e.g. Rajasthan 41 Districts).")
+            return
+        }
+        viewModelScope.launch {
+            _aiTrickState.value = AiTrickUiState.Loading
+            try {
+                val res = aiRepository.generateMemoryTricks(cleanTopic, examTag, style)
+                if (res.cards.isEmpty()) {
+                    _aiTrickState.value = AiTrickUiState.Error("No tricks returned. Try a clearer topic.")
+                } else {
+                    _aiTrickState.value = AiTrickUiState.Success(res)
+                    repository.addXpAndMinutes(20, 3)
+                    syncStatsToCloud()
+                    showToast("3 AI Memory Tricks Ready! +20 XP")
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("MainViewModel", "Trick maker timed out", e)
+                _aiTrickState.value = AiTrickUiState.Error("Request timed out. Check internet and tap Generate again.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Trick maker failed", e)
+                _aiTrickState.value = AiTrickUiState.Error(e.localizedMessage ?: "Failed to generate AI tricks.")
+            }
+        }
+    }
+
+    fun resetAiTricks() {
+        _aiTrickState.value = AiTrickUiState.Idle
+    }
+
+    fun saveTrickCard(topic: String, card: AiTrickCard) {
+        viewModelScope.launch {
+            val current = parseSavedTricksJson(themePrefs.savedTricksJson.first()).toMutableList()
+            if (current.any { it.shortTrick == card.shortTrick && it.title == card.title }) {
+                showToast("Already saved in Tricks Vault!")
+                return@launch
+            }
+            current.add(
+                0,
+                SavedTrickItem(
+                    topic = topic,
+                    title = card.title,
+                    shortTrick = card.shortTrick,
+                    breakdown = card.breakdown,
+                    explanation = card.explanation,
+                    examTip = card.examTip
+                )
+            )
+            themePrefs.setSavedTricksJson(encodeSavedTricksJson(current.take(60)))
+            showToast("Trick saved to Vault! ✓")
+        }
+    }
+
+    fun deleteSavedTrick(item: SavedTrickItem) {
+        viewModelScope.launch {
+            val current = parseSavedTricksJson(themePrefs.savedTricksJson.first())
+                .filterNot { it.savedAt == item.savedAt && it.shortTrick == item.shortTrick }
+            themePrefs.setSavedTricksJson(encodeSavedTricksJson(current))
+            showToast("Saved trick removed")
+        }
+    }
+
+    private fun parseSavedTricksJson(raw: String): List<SavedTrickItem> = runCatching {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val brArr = o.optJSONArray("breakdown")
+                val breakdown = buildList {
+                    if (brArr != null) {
+                        for (j in 0 until brArr.length()) add(brArr.optString(j))
+                    }
+                }
+                add(
+                    SavedTrickItem(
+                        topic = o.optString("topic", ""),
+                        title = o.optString("title", ""),
+                        shortTrick = o.optString("shortTrick", ""),
+                        breakdown = breakdown,
+                        explanation = o.optString("explanation", ""),
+                        examTip = o.optString("examTip", ""),
+                        savedAt = o.optLong("savedAt", 0L)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodeSavedTricksJson(items: List<SavedTrickItem>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(JSONObject().apply {
+                put("topic", item.topic)
+                put("title", item.title)
+                put("shortTrick", item.shortTrick)
+                put("breakdown", JSONArray(item.breakdown))
+                put("explanation", item.explanation)
+                put("examTip", item.examTip)
+                put("savedAt", item.savedAt)
+            })
+        }
+        return arr.toString()
+    }
+
     // Admin Full CRUD
     fun adminSaveBatch(batch: BatchEntity) {
         viewModelScope.launch {
@@ -1210,9 +1389,22 @@ class MainViewModel(
         }
     }
 
-    fun adminSaveLecture(lecture: LectureEntity, onDone: (Boolean) -> Unit = {}) {
+    fun adminSaveLecture(lecture: LectureEntity, alsoAddFreePdfToLibrary: Boolean = false, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val saved = repository.saveLectureWithId(lecture)
+            if (alsoAddFreePdfToLibrary && saved.pdfUrl.isNotBlank()) {
+                repository.savePdfResource(
+                    PdfResourceEntity(
+                        title = saved.pdfTitle.ifBlank { saved.title },
+                        subject = saved.chapterName.ifBlank { "Free Notes" },
+                        examTag = if (saved.batchId == 0L) "FREE OPEN" else "COURSE PDF",
+                        pages = 12,
+                        isDownloaded = false,
+                        isAudioAvailable = false,
+                        summaryText = "${saved.title} • ${saved.teacherName}\nDrive Link: ${saved.pdfUrl}"
+                    )
+                )
+            }
             val syncRes = cloudRepo.saveCmsLecture(
                 cloudId = saved.cloudId,
                 batchId = saved.batchId,
@@ -1232,9 +1424,11 @@ class MainViewModel(
                 if (saved.cloudId != cloudId) {
                     repository.saveLectureWithId(saved.copy(cloudId = cloudId))
                 }
-                showToast(if (lecture.id == 0L) "Lecture + Drive PDF synced to Cloud!" else "Cloud Lecture updated!")
-            }.onFailure {
-                showToast("Saved locally (Cloud requires admin Google account)")
+                val scopeLabel = if (saved.batchId == 0L) "Free Open" else "Course"
+                showToast("✓ $scopeLabel content synced to Cloud!")
+            }.onFailure { err ->
+                Log.w("MainViewModel", "Cloud lecture sync failed", err)
+                showToast("Saved locally (Cloud sync error: ${err.message?.take(42) ?: "Check admin login"})")
             }
             refreshBackupPreview()
             onDone(true)

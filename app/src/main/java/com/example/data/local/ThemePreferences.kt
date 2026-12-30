@@ -19,6 +19,9 @@ class ThemePreferences(private val context: Context) {
     private val lastNotifiedKey = stringPreferencesKey("last_notified_cloud_id")
     private val cachedUserNameKey = stringPreferencesKey("cached_user_name")
     private val cachedUserPhotoKey = stringPreferencesKey("cached_user_photo_url")
+    private val enrolledBatchIdsKey = stringPreferencesKey("enrolled_batch_ids_csv")
+    private val customCourseLectureIdsKey = stringPreferencesKey("custom_course_lecture_ids_csv")
+    private val savedTricksJsonKey = stringPreferencesKey("saved_ai_tricks_json")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[themeKey] ?: AppThemeMode.DARK.name
@@ -47,6 +50,24 @@ class ThemePreferences(private val context: Context) {
         prefs[cachedUserPhotoKey] ?: ""
     }
 
+    val enrolledBatchIds: Flow<Set<Long>> = context.dataStore.data.map { prefs ->
+        prefs[enrolledBatchIdsKey].orEmpty()
+            .split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+    }
+
+    val customCourseLectureIds: Flow<Set<Long>> = context.dataStore.data.map { prefs ->
+        prefs[customCourseLectureIdsKey].orEmpty()
+            .split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+    }
+
+    val savedTricksJson: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[savedTricksJsonKey] ?: "[]"
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { it[themeKey] = mode.name }
     }
@@ -65,6 +86,24 @@ class ThemePreferences(private val context: Context) {
 
     suspend fun setLastNotifiedCloudId(cloudId: String) {
         context.dataStore.edit { it[lastNotifiedKey] = cloudId }
+    }
+
+    suspend fun setEnrolledBatchIds(ids: Set<Long>) {
+        context.dataStore.edit {
+            it[enrolledBatchIdsKey] = ids.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun setCustomCourseLectureIds(ids: Set<Long>) {
+        context.dataStore.edit {
+            it[customCourseLectureIdsKey] = ids.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun setSavedTricksJson(json: String) {
+        context.dataStore.edit {
+            it[savedTricksJsonKey] = json
+        }
     }
 
     suspend fun setCachedAuthProfile(displayName: String?, photoUrl: String?) {

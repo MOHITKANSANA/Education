@@ -84,6 +84,21 @@ data class RajasthanVisualInsight(
     val highlights: List<String>
 )
 
+data class AiTrickCard(
+    val title: String,
+    val shortTrick: String,
+    val breakdown: List<String>,
+    val explanation: String,
+    val examTip: String
+)
+
+data class AiTrickResult(
+    val topic: String,
+    val examTag: String,
+    val style: String,
+    val cards: List<AiTrickCard>
+)
+
 class SuperEduAiRepository {
 
     private val doubtSystemPrompt = content("system") {
@@ -218,6 +233,29 @@ class SuperEduAiRepository {
 
     private val primaryVisualModel by lazy { jsonModel("gemini-4-hydrogen", visualInsightSchema, ThinkingLevel.LOW) }
     private val fallbackVisualModel by lazy { jsonModel("gemini-3.5-flash-lite", visualInsightSchema, ThinkingLevel.MINIMAL) }
+
+    // --- 5. AI Trick Maker (Mnemonics & Memory Shortcuts) Schema ---
+    private val aiTrickSchema = Schema.obj(
+        properties = mapOf(
+            "cards" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "title" to Schema.string(description = "Short catchy title of the trick in Hindi+English"),
+                        "shortTrick" to Schema.string(description = "Memorable Hindi/Hinglish mnemonic, acronym, rhyme or phrase"),
+                        "breakdown" to Schema.array(
+                            items = Schema.string(description = "Mapping like 'ज = जयपुर (Capital)'")
+                        ),
+                        "explanation" to Schema.string(description = "Clear crisp bilingual explanation of how to recall it"),
+                        "examTip" to Schema.string(description = "One-line high-yield exam fact / PYQ alert")
+                    )
+                ),
+                description = "Exactly 3 distinct memorable exam tricks"
+            )
+        )
+    )
+
+    private val primaryTrickModel by lazy { jsonModel("gemini-4-hydrogen", aiTrickSchema, ThinkingLevel.LOW) }
+    private val fallbackTrickModel by lazy { jsonModel("gemini-3.5-flash-lite", aiTrickSchema, ThinkingLevel.MINIMAL) }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
@@ -503,4 +541,58 @@ class SuperEduAiRepository {
             highlights = highlights
         )
     }
+
+    suspend fun generateMemoryTricks(
+        topic: String,
+        examTag: String,
+        style: String
+    ): AiTrickResult {
+        val prompt = """
+            You are a beloved Rajasthan GK & competitive exam memory-trick guru for $examTag.
+            Create EXACTLY 3 super catchy, easy-to-remember, factually 100% accurate memory tricks for:
+            Topic: "$topic"
+            Preferred Style: "$style"
+            Requirements:
+            - Make each shortTrick super catchy, rhythmic, funny or visual in easy Hinglish / Hindi!
+            - Include 3 to 6 crisp breakdown chips mapping each word/letter to the real exam fact (e.g., "गु = गुरु शिखर (1722m)").
+            - Add a crisp bilingual explanation and one high-yield examTip (PYQ style).
+            - Never invent fake facts, dates, or names.
+        """.trimIndent()
+
+        val json = runWithFallback(primaryTrickModel, fallbackTrickModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { buf.append(it.text.orEmpty()) }
+            buf.toString()
+        }
+        if (json.isBlank()) throw IllegalStateException("AI returned an empty trick response.")
+        val root = JSONObject(json)
+        val arr = root.optJSONArray("cards")
+        val cards = buildList {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val brArr = o.optJSONArray("breakdown")
+                    val breakdown = buildList {
+                        if (brArr != null) {
+                            for (j in 0 until brArr.length()) {
+                                val s = brArr.optString(j).trim()
+                                if (s.isNotEmpty()) add(s)
+                            }
+                        }
+                    }
+                    add(
+                        AiTrickCard(
+                            title = o.optString("title", "Trick ${i + 1}"),
+                            shortTrick = o.optString("shortTrick", ""),
+                            breakdown = breakdown,
+                            explanation = o.optString("explanation", ""),
+                            examTip = o.optString("examTip", "")
+                        )
+                    )
+                }
+            }
+        }
+        return AiTrickResult(topic = topic, examTag = examTag, style = style, cards = cards)
+    }
 }
+

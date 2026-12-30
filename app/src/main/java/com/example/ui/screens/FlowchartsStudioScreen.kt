@@ -58,6 +58,8 @@ private val FLOW_PALETTES: List<Pair<Color, Color>> = listOf(
 fun FlowchartsStudioScreen(
     isAdmin: Boolean = false,
     onSwitchToTools: () -> Unit = {},
+    onOpenCopyChecker: () -> Unit = {},
+    onOpenTrickMaker: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
 ) {
     val ext = LocalSuperEduColors.current
@@ -191,6 +193,52 @@ fun FlowchartsStudioScreen(
                                 Icon(Icons.Filled.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text("Smart Tools & 1v1", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+
+                    // Colorful Quick Launchers for AI Copy Checker & AI Trick Maker
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .bounceClick(onClick = onOpenCopyChecker)
+                                .testTag("charts_open_copy_checker_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFFDC2626), Color(0xFFF97316))))
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.EditNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("AI Copy Checker", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .bounceClick(onClick = onOpenTrickMaker)
+                                .testTag("charts_open_trick_maker_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFF9333EA), Color(0xFFEC4899))))
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Psychology, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("AI Trick Maker", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
                             }
                         }
                     }
