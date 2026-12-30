@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
@@ -33,9 +34,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +48,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.GoogleSignInButton
 import com.example.core.attemptAutoSignIn
+import com.example.core.readAppSigningSha1
 import com.example.ui.components.GlassCard
 import com.example.ui.theme.*
 import com.google.firebase.Firebase
@@ -341,20 +345,50 @@ fun AuthSignUpScreen(
                     }
 
                     if (!errorMsg.isNullOrBlank()) {
+                        val clipboard = LocalClipboardManager.current
+                        val appSha1 = remember(context) { readAppSigningSha1(context) }
+                        var shaCopied by remember(errorMsg) { mutableStateOf(false) }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = RoseAlert.copy(alpha = 0.16f),
                             border = BorderStroke(1.dp, RoseAlert.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = errorMsg.orEmpty(),
-                                fontFamily = DevanagariFontFamily,
-                                fontSize = 12.sp,
-                                color = RoseAlert,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = errorMsg.orEmpty(),
+                                    fontFamily = DevanagariFontFamily,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    color = RoseAlert,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (!appSha1.isNullOrBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(appSha1))
+                                            shaCopied = true
+                                        },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = WarmGold)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.ContentCopy,
+                                            contentDescription = "Copy SHA-1",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (shaCopied) "SHA-1 Copied!" else "Copy APK SHA-1",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

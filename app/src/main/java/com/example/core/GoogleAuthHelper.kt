@@ -72,7 +72,7 @@ private fun resolveDefaultWebClientId(context: Context): String? {
     }
 }
 
-private fun readAppSigningSha1(context: Context): String? = runCatching {
+fun readAppSigningSha1(context: Context): String? = runCatching {
     val pm = context.packageManager
     val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
@@ -89,23 +89,41 @@ private fun readAppSigningSha1(context: Context): String? = runCatching {
         .joinToString(":") { "%02X".format(it) }
 }.getOrNull()
 
-private fun formatFriendlyAuthError(context: Context, error: Throwable): String {
+private fun formatFriendlyAuthError(
+    context: Context,
+    error: Throwable,
+    primaryError: Throwable? = null,
+    clientId: String? = null,
+): String {
     val typeTag = (error as? GetCredentialException)?.type ?: error::class.java.simpleName
     val raw = error.localizedMessage ?: error.message ?: "Unknown error"
-    val lower = raw.lowercase()
+    val primaryLine = primaryError?.let {
+        val pType = (it as? GetCredentialException)?.type ?: it::class.java.simpleName
+        val pMsg = it.localizedMessage ?: it.message ?: "Unknown"
+        "\nPrimary: [$pType] $pMsg"
+    }.orEmpty()
     val sha1 = readAppSigningSha1(context) ?: "unknown"
-    return when {
-        error is NoCredentialException || "no credentials" in lower ->
-            "Google account नहीं मिला। Settings → Accounts में Google account जोड़ें।\n[$typeTag] $raw"
-        "28444" in raw || "developer" in lower || "10:" in raw || "sha" in lower || "reauth" in lower ->
-            "OAuth / SHA-1 error!\nSHA-1: $sha1\n[$typeTag] $raw"
-        "network" in lower || "unable to resolve host" in lower ->
-            "Internet connection check karein aur dubara try karein.\n[$typeTag] $raw"
-        "app check" in lower || "attestation" in lower ->
-            "Firebase App Check blocked sign-in.\n[$typeTag] $raw"
-        else ->
-            "[$typeTag] $raw\nSHA-1: $sha1"
+    val expected = "58:77:01:5E:1D:81:15:C3:19:C0:84:71:F7:5C:68:2D:C6:C6:4B:79"
+    val mismatchHint = if (!sha1.equals("unknown", ignoreCase = true) && !sha1.equals(expected, ignoreCase = true)) {
+        "\n⚠️ APK SHA-1 ALAG HAI! Firebase me neeche wala SHA-1 add karein ya debug.keystore.base64 ke saath APK rebuild karein."
+    } else {
+        "\nFirebase Authentication → Sign-in method → Google ON rakhein aur Android SHA-1 check karein."
     }
+    val lower = raw.lowercase()
+    val header = when {
+        error is NoCredentialException || "no credentials" in lower ->
+            "Google Sign-In blocked / No credentials available.$mismatchHint"
+        "28444" in raw || "developer" in lower || "10:" in raw || "sha" in lower || "reauth" in lower ->
+            "OAuth / SHA-1 mismatch!$mismatchHint"
+        "network" in lower || "unable to resolve host" in lower ->
+            "Internet connection check karein aur dubara try karein."
+        "app check" in lower || "attestation" in lower ->
+            "Firebase App Check blocked sign-in."
+        else ->
+            "Sign-In Error:$mismatchHint"
+    }
+    val cidHint = clientId?.take(18)?.let { "\nClient: $it..." }.orEmpty()
+    return "$header$primaryLine\nError: [$typeTag] $raw\nPkg: ${context.packageName}\nSHA-1: $sha1$cidHint"
 }
 
 private fun isPureUserDismiss(error: GetCredentialCancellationException): Boolean {
@@ -241,6 +259,7 @@ fun onGoogleSignInClicked(
         .build()
 
     launchScope.launch {
+        var primaryError: Throwable? = null
         try {
             onStatusUpdate("Google account picker khul raha hai...")
             val cred = try {
@@ -249,10 +268,12 @@ fun onGoogleSignInClicked(
                 if (isPureUserDismiss(e)) {
                     throw e
                 }
+                primaryError = e
                 Log.w(AUTH_TAG, "Primary SignInWithGoogleOption returned cancel/error (${e.message}), trying fallback")
                 onStatusUpdate("Trying alternate Google Sign-In...")
                 credentialManager.getCredential(activity, fallbackRequest).credential
             } catch (e: GetCredentialException) {
+                primaryError = e
                 Log.w(AUTH_TAG, "Primary SignInWithGoogleOption failed (${e.type}: ${e.message}), trying fallback")
                 onStatusUpdate("Trying alternate Google Sign-In...")
                 credentialManager.getCredential(activity, fallbackRequest).credential
@@ -279,10 +300,10 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In cancelled: ${e.type} / ${e.message}", e)
-            val detail = if (isPureUserDismiss(e)) {
+            val detail = if (isPureUserDismiss(e) && primaryError == null) {
                 "Sign-in cancel hua (${e.message}). Dubara try karein."
             } else {
-                formatFriendlyAuthError(context, e)
+                formatFriendlyAuthError(context, e, primaryError, clientId)
             }
             onAuthCancelled(detail)
         } catch (e: CancellationException) {
@@ -290,7 +311,7 @@ fun onGoogleSignInClicked(
             onAuthCancelled("Sign-in process beech me ruk gaya. Dubara try karein.")
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(formatFriendlyAuthError(context, e))
+            onAuthError(formatFriendlyAuthError(context, e, primaryError, clientId))
         }
     }
 }
