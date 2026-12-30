@@ -24,6 +24,7 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     val pdfLibrary: Flow<List<PdfResourceEntity>> = dao.observePdfLibrary()
     val omrTests: Flow<List<OmrTestEntity>> = dao.observeOmrTests()
     val publishedOmrTests: Flow<List<OmrTestEntity>> = dao.observePublishedOmrTests()
+    val notifications: Flow<List<NotificationEntity>> = dao.observeNotifications()
 
     suspend fun ensureSeeded() {
         if (dao.getAllBatchesOnce().isEmpty()) {
@@ -105,9 +106,19 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         dao.updateActiveUserExam(examId)
     }
 
+    suspend fun saveSelectedExamsCsv(csv: String, primaryId: String) {
+        val current = dao.getStatsOnce() ?: StudyStatEntity()
+        dao.upsertStats(current.copy(selectedExamId = primaryId, selectedExamsCsv = csv))
+        dao.updateActiveUserExam(primaryId)
+    }
+
     // Batches CRUD
     suspend fun saveBatch(batch: BatchEntity) {
         if (batch.id == 0L) dao.insertBatch(batch) else dao.updateBatch(batch)
+    }
+
+    suspend fun setBatchEnrolled(batchId: Long, enrolled: Boolean) {
+        dao.setBatchEnrolled(batchId, enrolled)
     }
 
     suspend fun deleteBatch(batch: BatchEntity) = dao.deleteBatch(batch)
@@ -195,14 +206,42 @@ class SuperEduRepository(private val dao: SuperEduDao) {
 
     // Current Affairs CRUD
     suspend fun toggleAffairBookmark(id: Long, bookmarked: Boolean) = dao.setAffairBookmarked(id, bookmarked)
-    suspend fun saveCurrentAffair(item: CurrentAffairEntity) {
-        if (item.id == 0L) dao.insertCurrentAffair(item) else dao.updateCurrentAffair(item)
+    suspend fun saveCurrentAffair(item: CurrentAffairEntity): CurrentAffairEntity {
+        return if (item.id == 0L) {
+            val id = dao.insertCurrentAffair(item)
+            item.copy(id = id)
+        } else {
+            dao.updateCurrentAffair(item)
+            item
+        }
+    }
+    suspend fun upsertCurrentAffairFromCloud(cloudId: String, incoming: CurrentAffairEntity) {
+        val existing = dao.getCurrentAffairByCloudId(cloudId)
+        if (existing != null) {
+            dao.updateCurrentAffair(incoming.copy(id = existing.id, cloudId = cloudId, isBookmarked = existing.isBookmarked))
+        } else {
+            dao.insertCurrentAffair(incoming.copy(id = 0L, cloudId = cloudId))
+        }
     }
     suspend fun deleteCurrentAffair(item: CurrentAffairEntity) = dao.deleteCurrentAffair(item)
 
     // Questions CRUD
-    suspend fun saveQuestion(question: QuestionEntity) {
-        if (question.id == 0L) dao.insertQuestion(question) else dao.updateQuestion(question)
+    suspend fun saveQuestion(question: QuestionEntity): QuestionEntity {
+        return if (question.id == 0L) {
+            val id = dao.insertQuestion(question)
+            question.copy(id = id)
+        } else {
+            dao.updateQuestion(question)
+            question
+        }
+    }
+    suspend fun upsertQuestionFromCloud(cloudId: String, incoming: QuestionEntity) {
+        val existing = dao.getQuestionByCloudId(cloudId)
+        if (existing != null) {
+            dao.updateQuestion(incoming.copy(id = existing.id, cloudId = cloudId, isBookmarked = existing.isBookmarked, isMistake = existing.isMistake))
+        } else {
+            dao.insertQuestion(incoming.copy(id = 0L, cloudId = cloudId))
+        }
     }
     suspend fun addQuestions(list: List<QuestionEntity>) = dao.insertQuestions(list)
     suspend fun toggleQuestionBookmark(id: Long, bookmarked: Boolean) = dao.setQuestionBookmarked(id, bookmarked)
@@ -217,18 +256,52 @@ class SuperEduRepository(private val dao: SuperEduDao) {
 
     suspend fun deleteNote(note: LectureNoteEntity) = dao.deleteNote(note)
 
-    // Chat
-    suspend fun sendChatMessage(lectureId: Long, sender: String, message: String, timeLabel: String) {
-        dao.insertChatMessage(
-            ChatMessageEntity(
-                lectureId = lectureId,
-                senderName = sender,
-                isTeacher = false,
-                message = message,
-                timestampLabel = timeLabel
-            )
+    // Chat (synced cleanly with Admin panel)
+    suspend fun sendChatMessage(lectureId: Long, sender: String, message: String, timeLabel: String, cloudId: String = ""): ChatMessageEntity {
+        val msg = ChatMessageEntity(
+            lectureId = lectureId,
+            senderName = sender,
+            isTeacher = false,
+            message = message,
+            timestampLabel = timeLabel,
+            cloudId = cloudId
         )
+        val id = dao.insertChatMessage(msg)
+        return msg.copy(id = id)
     }
+
+    suspend fun upsertChatFromCloud(cloudId: String, incoming: ChatMessageEntity) {
+        val existing = dao.getChatByCloudId(cloudId)
+        if (existing == null) {
+            dao.insertChatMessage(incoming.copy(id = 0L, cloudId = cloudId))
+        }
+    }
+
+    suspend fun deleteChatMessage(msg: ChatMessageEntity) = dao.deleteChatMessage(msg)
+
+    // Broadcast Notifications
+    suspend fun saveNotification(notification: NotificationEntity): NotificationEntity {
+        return if (notification.id == 0L) {
+            val id = dao.insertNotification(notification)
+            notification.copy(id = id)
+        } else {
+            dao.updateNotification(notification)
+            notification
+        }
+    }
+
+    suspend fun upsertNotificationFromCloud(cloudId: String, incoming: NotificationEntity): Boolean {
+        val existing = dao.getNotificationByCloudId(cloudId)
+        return if (existing == null) {
+            dao.insertNotification(incoming.copy(id = 0L, cloudId = cloudId))
+            true
+        } else {
+            dao.updateNotification(incoming.copy(id = existing.id, cloudId = cloudId))
+            false
+        }
+    }
+
+    suspend fun deleteNotification(notification: NotificationEntity) = dao.deleteNotification(notification)
 
     // Vocab
     suspend fun toggleVocabMastered(id: Long, mastered: Boolean) {

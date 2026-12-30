@@ -37,6 +37,7 @@ import com.example.data.local.LectureEntity
 import com.example.data.local.StudyStatEntity
 import com.example.ui.components.DailyTargetRing
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SmartImage
 import com.example.ui.components.bounceClick
 import com.example.ui.theme.*
 import com.example.viewmodel.ExamOption
@@ -50,10 +51,13 @@ fun HomeDashboardScreen(
     userPhotoUrl: String? = null,
     cloudSyncLabel: String = "Cloud Synced",
     activeExam: ExamOption,
+    selectedExams: List<ExamOption> = listOf(activeExam),
+    notificationCount: Int = 0,
     stats: StudyStatEntity,
     themeMode: AppThemeMode,
     liveLecture: LectureEntity?,
     currentAffairs: List<CurrentAffairEntity>,
+    onOpenDrawer: () -> Unit = {},
     onSwitchExam: () -> Unit,
     onCycleTheme: () -> Unit,
     onOpenNotifications: () -> Unit,
@@ -89,20 +93,28 @@ fun HomeDashboardScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
+                        IconButton(onClick = onOpenDrawer, modifier = Modifier.testTag("open_sidebar_btn")) {
+                            Icon(
+                                Icons.Filled.Menu,
+                                contentDescription = "Open Sidebar Menu",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
                                 .border(2.dp, Brush.linearGradient(listOf(SaffronGold, ElectricCyan)), CircleShape)
-                                .bounceClick(onClick = onOpenAdmin)
-                                .testTag("admin_avatar_button")
+                                .bounceClick(onClick = onOpenDrawer)
+                                .testTag("student_avatar_button")
                         ) {
                             AsyncImage(
                                 model = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
-                                contentDescription = "Champion Profile & Admin Settings",
+                                contentDescription = "Student Profile",
                                 placeholder = previewAvatar,
                                 error = painterResource(R.drawable.img_student_avatar),
                                 contentScale = ContentScale.Crop,
@@ -134,12 +146,17 @@ fun HomeDashboardScreen(
                                         .testTag("active_exam_pill")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
+                                        val pillLabel = if (selectedExams.size > 1) {
+                                            "${activeExam.shortBadge} +${selectedExams.size - 1} ▾"
+                                        } else {
+                                            "${activeExam.shortBadge} ▾"
+                                        }
                                         Text(
-                                            text = "${activeExam.shortBadge} ▾",
+                                            text = pillLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (ext.isDark) WarmGold else Color(activeExam.colorEnd),
                                             fontWeight = FontWeight.Bold
@@ -176,29 +193,26 @@ fun HomeDashboardScreen(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onOpenNotifications, modifier = Modifier.testTag("notifications_btn")) {
-                            Box {
+                            BadgedBox(
+                                badge = {
+                                    if (notificationCount > 0) {
+                                        Badge(containerColor = RoseAlert) {
+                                            Text(
+                                                if (notificationCount > 9) "9+" else "$notificationCount",
+                                                color = Color.White,
+                                                fontSize = 9.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
                                 Icon(
                                     Icons.Outlined.Notifications,
                                     contentDescription = "Notifications",
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(RoseAlert)
-                                        .align(Alignment.TopEnd)
-                                )
                             }
-                        }
-                        IconButton(onClick = onOpenVault, modifier = Modifier.testTag("vault_btn")) {
-                            Icon(
-                                Icons.Outlined.Bookmarks,
-                                contentDescription = "Saved Vault",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(22.dp)
-                            )
                         }
                         IconButton(onClick = onCycleTheme, modifier = Modifier.testTag("theme_toggle_btn")) {
                             val icon = when (themeMode) {
@@ -211,14 +225,6 @@ fun HomeDashboardScreen(
                                 contentDescription = "Toggle Theme (${themeMode.label})",
                                 tint = SaffronGold,
                                 modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        IconButton(onClick = onLogout, modifier = Modifier.testTag("logout_btn")) {
-                            Icon(
-                                Icons.Filled.Logout,
-                                contentDescription = "Sign Out",
-                                tint = RoseAlert,
-                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -349,38 +355,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Quick Admin CMS Shortcut Bar
-        item {
-            GlassCard(
-                cornerRadius = 16.dp,
-                borderColor = SaffronGold.copy(alpha = 0.4f),
-                onClick = onOpenAdmin,
-                modifier = Modifier.fillMaxWidth().testTag("open_admin_banner")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Brush.linearGradient(listOf(SaffronGold, AmberFire))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.AdminPanelSettings, contentDescription = "Admin Panel", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                        Column {
-                            Text("Admin CMS & Backup Panel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Manage Batches, YouTube Lectures, Students & JSON Backup (PIN: 1234)", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
-                        }
-                    }
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = SaffronGold)
-                }
-            }
-        }
+        // Admin CMS link now lives cleanly inside the slide-out Navigation Sidebar!
 
         // Bento-Grid Feature Hub Header
         item {
@@ -448,7 +423,17 @@ fun HomeDashboardScreen(
         items(currentAffairs.size) { index ->
             val affair = currentAffairs[index]
             GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (affair.imageUrl.isNotBlank()) {
+                        SmartImage(
+                            model = affair.imageUrl,
+                            contentDescription = affair.headline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -651,14 +636,22 @@ private fun CurrentAffairsHeroCard(
             .height(178.dp)
             .clip(RoundedCornerShape(22.dp))
     ) {
-        AsyncImage(
-            model = R.drawable.img_current_affairs,
-            contentDescription = "Daily Current Affairs",
-            placeholder = previewCa,
-            error = previewCa,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (!affair?.imageUrl.isNullOrBlank()) {
+            SmartImage(
+                model = affair!!.imageUrl,
+                contentDescription = affair.headline,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            AsyncImage(
+                model = R.drawable.img_current_affairs,
+                contentDescription = "Daily Current Affairs",
+                placeholder = previewCa,
+                error = previewCa,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

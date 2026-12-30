@@ -402,10 +402,33 @@ fun VideoPlayerScreen(
                                     onToggleSpeedRow = { showSpeedRow = !showSpeedRow },
                                     onSelectSpeed = ::applySpeed
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    AssistChip(
+                                        onClick = { onToggleCompleted(!lecture.isCompleted) },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (lecture.isCompleted) Icons.Filled.CheckCircle else Icons.Filled.EmojiEvents,
+                                                contentDescription = null,
+                                                tint = if (lecture.isCompleted) EmeraldNeon else SaffronGold,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                if (lecture.isCompleted) "Completed ✓" else "Mark Class Complete (+40 XP)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
 
-                        // Google Drive PDF Viewer directly beneath the video!
+                        // Clean PDF Notes Viewer directly beneath the video
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -960,12 +983,14 @@ private fun GoogleDrivePdfViewer(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Verified, contentDescription = null, tint = EmeraldNeon, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
                         Text(
-                            if (GoogleDriveUtils.isGoogleDriveUrl(lecture.pdfUrl)) "Clean Google Drive PDF Preview" else "Live PDF Viewer",
+                            lecture.pdfTitle.ifBlank { "Class Notes PDF" },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0F172A)
+                            color = Color(0xFF0F172A),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (openUrl != null) {
@@ -1128,24 +1153,37 @@ private fun ClassroomChatTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(messages, key = { it.id }) { msg ->
-                GlassCard(
-                    cornerRadius = 14.dp,
-                    borderColor = if (msg.isTeacher) SaffronGold.copy(alpha = 0.55f) else ext.glassBorder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(msg.senderName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (msg.isTeacher) SaffronGold else ElectricCyan)
-                            Text(msg.timestampLabel, style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+        if (messages.isEmpty()) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "No messages yet — ask your first doubt below!",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ext.subtleText
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { msg ->
+                    GlassCard(
+                        cornerRadius = 14.dp,
+                        borderColor = if (msg.isTeacher) SaffronGold.copy(alpha = 0.55f) else ext.glassBorder,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(msg.senderName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (msg.isTeacher) SaffronGold else ElectricCyan)
+                                Text(msg.timestampLabel, style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                            }
+                            Text(msg.message, fontFamily = DevanagariFontFamily, fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground)
                         }
-                        Text(msg.message, fontFamily = DevanagariFontFamily, fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground)
                     }
                 }
             }

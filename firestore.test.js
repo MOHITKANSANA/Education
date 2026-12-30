@@ -308,3 +308,54 @@ test("CMS lectures & Online OMR tests: admin-only writes, student filtered publi
   await assertSucceeds(adminDb.collection("cms_omr_tests").doc("omr_1").delete());
 });
 
+test("Broadcast notifications, Current Affairs images, Chat moderation & Live 1v1 rules", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "mohitkansana82@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const studentDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 1500);
+
+  // Admin broadcast notifications
+  await assertFails(studentDb.collection("cms_notifications").doc("n1").set({
+    ownerUid: ALICE_UID, title: "Spam", message: "Nope", category: "Notice", published: true, createdAt: ts,
+  }));
+  await assertSucceeds(adminDb.collection("cms_notifications").doc("n1").set({
+    ownerUid: ADMIN_UID, title: "Class Live", message: "Join RAS Class now!", category: "Live", published: true, createdAt: ts,
+  }));
+  await assertSucceeds(studentDb.collection("cms_notifications").where("published", "==", true).get());
+
+  // Current Affairs with image URL
+  await assertSucceeds(adminDb.collection("cms_affairs").doc("ca1").set({
+    ownerUid: ADMIN_UID,
+    headline: "Rajasthan Budget Highlight",
+    dateLabel: "Today",
+    category: "Rajasthan",
+    summary: "Key takeaways for RAS",
+    tag: "RAS",
+    imageUrl: "https://example.com/news.jpg",
+    published: true,
+    createdAt: ts,
+    updatedAt: ts,
+  }));
+  await assertSucceeds(studentDb.collection("cms_affairs").where("published", "==", true).get());
+
+  // Student chat visible to admin, isolated from other students
+  await assertSucceeds(studentDb.collection("cms_chat_messages").doc("m1").set({
+    senderUid: ALICE_UID, lectureId: 1, senderName: "Alice", teacher: false, message: "Doubt in slide 2", timestampLabel: "04:10", createdAt: ts,
+  }));
+  await assertSucceeds(adminDb.collection("cms_chat_messages").get());
+  await assertFails(otherDb.collection("cms_chat_messages").get());
+  await assertSucceeds(adminDb.collection("cms_chat_messages").doc("m1").delete());
+
+  // Live 1v1 matchmaking
+  await assertSucceeds(studentDb.collection("live_matches").doc("lm1").set({
+    hostUid: ALICE_UID, hostName: "Alice", guestUid: "", guestName: "", examTag: "RPSC RAS",
+    status: "waiting", hostScore: 0, guestScore: 0, createdAt: ts, updatedAt: ts,
+  }));
+  await assertSucceeds(otherDb.collection("live_matches").where("status", "==", "waiting").get());
+  await assertSucceeds(studentDb.collection("live_matches").doc("lm1").delete());
+});
+
+

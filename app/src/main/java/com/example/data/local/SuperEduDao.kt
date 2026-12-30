@@ -270,4 +270,36 @@ interface SuperEduDao {
 
     @Query("SELECT * FROM admin_lectures WHERE cloudId = :cloudId LIMIT 1")
     suspend fun getLectureByCloudId(cloudId: String): LectureEntity?
+
+    @Query("UPDATE batches SET isEnrolled = :enrolled WHERE id = :batchId")
+    suspend fun setBatchEnrolled(batchId: Long, enrolled: Boolean)
+
+    @Query("SELECT * FROM current_affairs WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getCurrentAffairByCloudId(cloudId: String): CurrentAffairEntity?
+
+    @Query("SELECT * FROM questions WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getQuestionByCloudId(cloudId: String): QuestionEntity?
+
+    @Query("SELECT * FROM chat_messages WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getChatByCloudId(cloudId: String): ChatMessageEntity?
+
+    @Delete
+    suspend fun deleteChatMessage(msg: ChatMessageEntity)
+
+    // Broadcast Notifications
+    @Query("SELECT * FROM app_notifications ORDER BY createdAt DESC")
+    fun observeNotifications(): Flow<List<NotificationEntity>>
+
+    @Query("SELECT * FROM app_notifications WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getNotificationByCloudId(cloudId: String): NotificationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNotification(notification: NotificationEntity): Long
+
+    @Update
+    suspend fun updateNotification(notification: NotificationEntity)
+
+    @Delete
+    suspend fun deleteNotification(notification: NotificationEntity)
 }
+

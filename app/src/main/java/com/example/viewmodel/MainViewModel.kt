@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.SuperEduRepository
 import com.example.data.ai.SuperEduAiRepository
+import com.example.data.cloud.CloudChatMessage
 import com.example.data.cloud.CloudUserProfile
 import com.example.data.cloud.FirestoreSyncRepository
 import com.example.data.local.*
@@ -96,9 +97,13 @@ class MainViewModel(
     private val cloudRepo: FirestoreSyncRepository,
     private val currentUserId: String,
     private val authDisplayName: String,
-    private val authEmail: String?,
+    val authEmail: String?,
     val userPhotoUrl: String?,
+    private val onNewBroadcast: (NotificationEntity) -> Unit = {},
 ) : ViewModel() {
+
+    private val isRuntimeAdmin: Boolean =
+        authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
 
     private val aiRepository = SuperEduAiRepository()
 
@@ -181,6 +186,18 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
+    val notifications: StateFlow<List<NotificationEntity>> = repository.notifications.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    private val _cloudUsers = MutableStateFlow<List<CloudUserProfile>>(emptyList())
+    val cloudUsers: StateFlow<List<CloudUserProfile>> = _cloudUsers.asStateFlow()
+
+    private val _cloudChatMessages = MutableStateFlow<List<CloudChatMessage>>(emptyList())
+    val cloudChatMessages: StateFlow<List<CloudChatMessage>> = _cloudChatMessages.asStateFlow()
+
+    private var activeWaitingMatchId: String = ""
+
     val studentDisplayName: StateFlow<String> = cloudProfileState
         .map { state ->
             val cloudName = (state as? CloudUiState.Success)?.data?.displayName
@@ -207,6 +224,9 @@ class MainViewModel(
 
     private val _selectedExamId = MutableStateFlow("ras")
     val selectedExamId: StateFlow<String> = _selectedExamId.asStateFlow()
+
+    private val _selectedExamIds = MutableStateFlow(listOf("ras"))
+    val selectedExamIds: StateFlow<List<String>> = _selectedExamIds.asStateFlow()
 
     private val _toolDestination = MutableStateFlow(ToolDestination.HUB)
     val toolDestination: StateFlow<ToolDestination> = _toolDestination.asStateFlow()
@@ -269,10 +289,15 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
+            val savedExams = themePrefs.selectedExams.first()
             val savedExam = themePrefs.selectedExam.first()
-            val initialExam = if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) {
-                _selectedExamId.value = savedExam
-                savedExam
+            val initialExams = savedExams.filter { id -> EXAM_CATALOG.any { it.id == id } }.ifEmpty {
+                if (savedExam.isNotBlank() && EXAM_CATALOG.any { it.id == savedExam }) listOf(savedExam) else emptyList()
+            }
+            val initialExam = if (initialExams.isNotEmpty()) {
+                _selectedExamIds.value = initialExams
+                _selectedExamId.value = initialExams.first()
+                initialExams.first()
             } else {
                 _currentScreen.value = AppScreen.EXAM_CHOICE
                 "ras"
@@ -291,14 +316,25 @@ class MainViewModel(
             )
             profileResult.onSuccess { cloud ->
                 if (cloud != null) {
-                    val cloudExam = cloud.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } }
-                    if (cloudExam != null) {
-                        _selectedExamId.value = cloudExam
-                        themePrefs.setSelectedExam(cloudExam)
+                    val cloudList = cloud.selectedExamsCsv.split(",")
+                        .map { it.trim() }
+                        .filter { id -> EXAM_CATALOG.any { it.id == id } }
+                        .ifEmpty {
+                            listOfNotNull(cloud.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } })
+                        }
+                    if (cloudList.isNotEmpty()) {
+                        _selectedExamIds.value = cloudList
+                        _selectedExamId.value = cloudList.first()
+                        themePrefs.setSelectedExams(cloudList)
                     }
-                    // Restore higher XP/streak from cloud onto local cache
-                    if (cloud.xpPoints > localStats.xpPoints || cloud.streakDays > localStats.streakDays) {
-                        repository.saveSelectedExam(cloud.selectedExamId)
+                    // Restore enrolled batches from cloud
+                    val enrolledIds = cloud.enrolledBatchIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
+                    if (enrolledIds.isNotEmpty()) {
+                        repository.batches.first().forEach { b ->
+                            if (b.id in enrolledIds && !b.isEnrolled) {
+                                repository.setBatchEnrolled(b.id, true)
+                            }
+                        }
                     }
                 }
             }.onFailure { err ->
@@ -371,6 +407,139 @@ class MainViewModel(
                     }
                 }
         }
+
+        // Real-time sync of Admin broadcast notifications -> triggers Android status bar alerts
+        viewModelScope.launch {
+            cloudRepo.observePublishedNotifications()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS notifications stream error", firestoreError ?: error)
+                }
+                .collect { cloudNotes ->
+                    val lastSeenId = themePrefs.lastNotifiedCloudId.first()
+                    val sorted = cloudNotes
+                        .filter { it.id.isNotBlank() }
+                        .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+                    var newestNewEntity: NotificationEntity? = null
+                    sorted.forEach { cn ->
+                        val createdMs = cn.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                        val entity = NotificationEntity(
+                            cloudId = cn.id,
+                            title = cn.title,
+                            message = cn.message,
+                            category = cn.category,
+                            createdAt = createdMs
+                        )
+                        val insertedNew = repository.upsertNotificationFromCloud(cn.id, entity)
+                        if (insertedNew && cn.id != lastSeenId) {
+                            newestNewEntity = entity
+                        }
+                    }
+                    newestNewEntity?.let { latest ->
+                        onNewBroadcast(latest)
+                        themePrefs.setLastNotifiedCloudId(latest.cloudId)
+                    }
+                }
+        }
+
+        // Real-time sync of Admin-published Daily Current Affairs (with images)
+        viewModelScope.launch {
+            cloudRepo.observePublishedAffairs()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS affairs stream error", firestoreError ?: error)
+                }
+                .collect { cloudAffairs ->
+                    cloudAffairs.forEach { ca ->
+                        if (ca.id.isNotBlank()) {
+                            repository.upsertCurrentAffairFromCloud(
+                                cloudId = ca.id,
+                                incoming = CurrentAffairEntity(
+                                    cloudId = ca.id,
+                                    headline = ca.headline,
+                                    date = ca.dateLabel.ifBlank { "Today" },
+                                    category = ca.category.ifBlank { "Rajasthan" },
+                                    summary = ca.summary,
+                                    tag = ca.tag,
+                                    imageUrl = ca.imageUrl
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Real-time sync of Admin-published MCQs (with optional images)
+        viewModelScope.launch {
+            cloudRepo.observePublishedQuestions()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS questions stream error", firestoreError ?: error)
+                }
+                .collect { cloudQuestions ->
+                    cloudQuestions.forEach { cq ->
+                        if (cq.id.isNotBlank()) {
+                            repository.upsertQuestionFromCloud(
+                                cloudId = cq.id,
+                                incoming = QuestionEntity(
+                                    cloudId = cq.id,
+                                    subjectTag = cq.subjectTag,
+                                    examTag = cq.examTag,
+                                    category = cq.category,
+                                    questionText = cq.questionText,
+                                    optionA = cq.optionA,
+                                    optionB = cq.optionB,
+                                    optionC = cq.optionC,
+                                    optionD = cq.optionD,
+                                    correctIndex = cq.correctIndex.toInt().coerceIn(0, 3),
+                                    explanation = cq.explanation,
+                                    imageUrl = cq.imageUrl
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Admin-only real-time streams: Google students directory & chat moderation
+        if (isRuntimeAdmin) {
+            viewModelScope.launch {
+                cloudRepo.observeAllUsersForAdmin()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w("MainViewModel", "Admin users stream error", firestoreError ?: error)
+                    }
+                    .collect { users ->
+                        _cloudUsers.value = users.sortedByDescending { it.xpPoints }
+                    }
+            }
+
+            viewModelScope.launch {
+                cloudRepo.observeAllChatMessagesForAdmin()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w("MainViewModel", "Admin chat stream error", firestoreError ?: error)
+                    }
+                    .collect { msgs ->
+                        _cloudChatMessages.value = msgs
+                    }
+            }
+        }
     }
 
     fun triggerConfetti() {
@@ -389,19 +558,40 @@ class MainViewModel(
         _currentScreen.value = AppScreen.EXAM_CHOICE
     }
 
-    fun confirmExamSelection(examId: String) {
-        _selectedExamId.value = examId
+    fun confirmExamSelection(examIds: List<String>) {
+        val clean = examIds.filter { id -> EXAM_CATALOG.any { it.id == id } }.ifEmpty { listOf("ras") }
+        val primary = clean.first()
+        val csv = clean.joinToString(",")
+        _selectedExamIds.value = clean
+        _selectedExamId.value = primary
         viewModelScope.launch {
-            themePrefs.setSelectedExam(examId)
-            repository.saveSelectedExam(examId)
-            cloudRepo.updateSelectedExam(examId)
+            themePrefs.setSelectedExams(clean)
+            repository.saveSelectedExamsCsv(csv, primary)
+            cloudRepo.updateSelectedExam(primary, csv)
         }
-        if (examId == "ras") {
+        if ("ras" in clean) {
             triggerConfetti()
         }
         _currentScreen.value = AppScreen.MAIN
-        val name = EXAM_CATALOG.find { it.id == examId }?.title ?: "SuperEdu"
-        showToast("Synced for $name!")
+        val summary = if (clean.size == 1) (EXAM_CATALOG.find { it.id == primary }?.title ?: "SuperEdu") else "${clean.size} streams"
+        showToast("Synced for $summary!")
+    }
+
+    fun toggleBatchEnrollment(batch: BatchEntity) {
+        val next = !batch.isEnrolled
+        viewModelScope.launch {
+            repository.setBatchEnrolled(batch.id, next)
+            val enrolledCsv = repository.batches.first()
+                .filter { if (it.id == batch.id) next else it.isEnrolled }
+                .joinToString(",") { it.id.toString() }
+            cloudRepo.updateEnrolledBatches(enrolledCsv)
+            if (next) {
+                triggerConfetti()
+                showToast("Enrolled FREE in ${batch.title}!")
+            } else {
+                showToast("Unenrolled from ${batch.title}")
+            }
+        }
     }
 
     fun activeExamOption(): ExamOption =
@@ -524,8 +714,33 @@ class MainViewModel(
     fun sendChat(lectureId: Long, message: String, timeLabel: String) {
         if (message.isBlank()) return
         val senderName = studentDisplayName.value.ifBlank { "Student" }
+        val clean = message.trim()
         viewModelScope.launch {
-            repository.sendChatMessage(lectureId, senderName, message.trim(), timeLabel)
+            val saved = repository.sendChatMessage(lectureId, senderName, clean, timeLabel)
+            cloudRepo.sendCmsChatMessage(lectureId, senderName, clean, timeLabel)
+                .onSuccess { cid ->
+                    repository.upsertChatFromCloud(cid, saved.copy(cloudId = cid))
+                }
+        }
+    }
+
+    suspend fun checkLiveOpponent(examTag: String): String? {
+        val found = cloudRepo.findWaitingOpponent(examTag).getOrNull()
+        if (found != null) {
+            return found.hostName.ifBlank { "Live Student" }
+        }
+        val created = cloudRepo.createWaitingMatch(studentDisplayName.value, examTag).getOrNull()
+        if (!created.isNullOrBlank()) {
+            activeWaitingMatchId = created
+        }
+        return null
+    }
+
+    fun cancelWaitingMatch() {
+        val id = activeWaitingMatchId
+        activeWaitingMatchId = ""
+        if (id.isNotBlank()) {
+            viewModelScope.launch { cloudRepo.deleteLiveMatch(id) }
         }
     }
 
@@ -783,8 +998,23 @@ class MainViewModel(
 
     fun adminSaveCurrentAffair(item: CurrentAffairEntity) {
         viewModelScope.launch {
-            repository.saveCurrentAffair(item)
-            showToast(if (item.id == 0L) "Current Affair published!" else "Current Affair updated!")
+            val saved = repository.saveCurrentAffair(item)
+            cloudRepo.saveCmsAffair(
+                cloudId = saved.cloudId,
+                headline = saved.headline,
+                dateLabel = saved.date,
+                category = saved.category,
+                summary = saved.summary,
+                tag = saved.tag,
+                imageUrl = saved.imageUrl
+            ).onSuccess { cid ->
+                if (saved.cloudId != cid) {
+                    repository.saveCurrentAffair(saved.copy(cloudId = cid))
+                }
+                showToast(if (item.id == 0L) "Current Affair synced to Cloud!" else "Cloud Affair updated!")
+            }.onFailure {
+                showToast("Saved locally (Cloud requires admin Google account)")
+            }
             refreshBackupPreview()
         }
     }
@@ -792,6 +1022,7 @@ class MainViewModel(
     fun adminDeleteCurrentAffair(item: CurrentAffairEntity) {
         viewModelScope.launch {
             repository.deleteCurrentAffair(item)
+            if (item.cloudId.isNotBlank()) cloudRepo.deleteCmsAffair(item.cloudId)
             showToast("Current Affair deleted")
             refreshBackupPreview()
         }
@@ -799,8 +1030,28 @@ class MainViewModel(
 
     fun adminSaveQuestion(q: QuestionEntity) {
         viewModelScope.launch {
-            repository.saveQuestion(q)
-            showToast(if (q.id == 0L) "MCQ added to OMR Bank!" else "MCQ updated!")
+            val saved = repository.saveQuestion(q)
+            cloudRepo.saveCmsQuestion(
+                cloudId = saved.cloudId,
+                subjectTag = saved.subjectTag,
+                examTag = saved.examTag,
+                category = saved.category,
+                questionText = saved.questionText,
+                optionA = saved.optionA,
+                optionB = saved.optionB,
+                optionC = saved.optionC,
+                optionD = saved.optionD,
+                correctIndex = saved.correctIndex,
+                explanation = saved.explanation,
+                imageUrl = saved.imageUrl
+            ).onSuccess { cid ->
+                if (saved.cloudId != cid) {
+                    repository.saveQuestion(saved.copy(cloudId = cid))
+                }
+                showToast(if (q.id == 0L) "MCQ synced to Cloud Bank!" else "Cloud MCQ updated!")
+            }.onFailure {
+                showToast("Saved locally (Cloud requires admin Google account)")
+            }
             refreshBackupPreview()
         }
     }
@@ -808,8 +1059,48 @@ class MainViewModel(
     fun adminDeleteQuestion(q: QuestionEntity) {
         viewModelScope.launch {
             repository.deleteQuestion(q)
+            if (q.cloudId.isNotBlank()) cloudRepo.deleteCmsQuestion(q.cloudId)
             showToast("Question deleted")
             refreshBackupPreview()
+        }
+    }
+
+    fun adminSendBroadcast(title: String, message: String, category: String) {
+        viewModelScope.launch {
+            val local = repository.saveNotification(
+                NotificationEntity(title = title, message = message, category = category)
+            )
+            onNewBroadcast(local)
+            cloudRepo.sendBroadcastNotification(title, message, category)
+                .onSuccess { cid ->
+                    repository.saveNotification(local.copy(cloudId = cid))
+                    themePrefs.setLastNotifiedCloudId(cid)
+                    showToast("Broadcast sent to ALL student phones!")
+                }.onFailure {
+                    showToast("Alert shown locally (Cloud requires admin Google account)")
+                }
+        }
+    }
+
+    fun adminDeleteNotification(notification: NotificationEntity) {
+        viewModelScope.launch {
+            repository.deleteNotification(notification)
+            if (notification.cloudId.isNotBlank()) cloudRepo.deleteBroadcastNotification(notification.cloudId)
+            showToast("Alert deleted")
+        }
+    }
+
+    fun adminDeleteCloudChat(msg: CloudChatMessage) {
+        viewModelScope.launch {
+            cloudRepo.deleteCmsChatMessage(msg.id)
+            showToast("Chat message removed")
+        }
+    }
+
+    fun adminDeleteLocalChat(msg: ChatMessageEntity) {
+        viewModelScope.launch {
+            repository.deleteChatMessage(msg)
+            showToast("Chat message removed")
         }
     }
 

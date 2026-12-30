@@ -490,15 +490,7 @@ object SeedData {
         )
     )
 
-    fun initialChat(): List<ChatMessageEntity> = listOf(
-        ChatMessageEntity(
-            lectureId = 1,
-            senderName = "Rajveer Sir",
-            isTeacher = true,
-            message = "नमस्ते विद्यार्थियों! इस कक्षा में हम राजस्थान की स्थिति, विस्तार, अक्षांश–देशांतर व सीमाओं का अध्ययन करेंगे। अपने प्रश्न चैट में लिखें।",
-            timestampLabel = "01:00"
-        )
-    )
+    fun initialChat(): List<ChatMessageEntity> = emptyList()
 
     fun initialCustomTrack(): List<CustomTrackItemEntity> = listOf(
         CustomTrackItemEntity(title = "RPSC RAS: Rajasthan Geography & Location", category = "RPSC RAS", teacherName = "Rajveer Sir", isSelected = true),

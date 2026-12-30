@@ -15,6 +15,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 class ThemePreferences(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme_mode")
     private val examKey = stringPreferencesKey("selected_exam")
+    private val examsCsvKey = stringPreferencesKey("selected_exams_csv")
+    private val lastNotifiedKey = stringPreferencesKey("last_notified_cloud_id")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[themeKey] ?: AppThemeMode.DARK.name
@@ -25,6 +27,16 @@ class ThemePreferences(private val context: Context) {
         prefs[examKey] ?: ""
     }
 
+    val selectedExams: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        val csv = prefs[examsCsvKey].orEmpty()
+        if (csv.isNotBlank()) csv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        else prefs[examKey]?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: emptyList()
+    }
+
+    val lastNotifiedCloudId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[lastNotifiedKey] ?: ""
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { it[themeKey] = mode.name }
     }
@@ -32,4 +44,17 @@ class ThemePreferences(private val context: Context) {
     suspend fun setSelectedExam(examId: String) {
         context.dataStore.edit { it[examKey] = examId }
     }
+
+    suspend fun setSelectedExams(examIds: List<String>) {
+        val clean = examIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        context.dataStore.edit {
+            it[examsCsvKey] = clean.joinToString(",")
+            it[examKey] = clean.firstOrNull() ?: "ras"
+        }
+    }
+
+    suspend fun setLastNotifiedCloudId(cloudId: String) {
+        context.dataStore.edit { it[lastNotifiedKey] = cloudId }
+    }
 }
+

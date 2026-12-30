@@ -301,26 +301,61 @@ fun DailyMainsDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotificationsSheet(onDismiss: () -> Unit) {
+fun NotificationsSheet(
+    notifications: List<com.example.data.local.NotificationEntity>,
+    onDismiss: () -> Unit
+) {
     val ext = LocalSuperEduColors.current
-    val items = listOf(
-        "🔴 LIVE NOW: हमारा राजस्थान Ch. 1 (41 Districts) — Rajveer Sir" to "2 min ago",
-        "📝 Daily Mains Answer Writing prompt unlocked (+50 XP)" to "1 hour ago",
-        "⚡ Speed Maths Daily Challenge streak bonus active!" to "3 hours ago",
-        "📄 Class 8 Polity NCERT vs RBSE Annotated PDF uploaded" to "Yesterday"
-    )
+    val timeFmt = remember { java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault()) }
+
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = if (ext.isDark) ObsidianSurface else PureWhiteCard) {
-        Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Notifications", style = MaterialTheme.typography.headlineMedium)
-            items.forEach { (msg, time) ->
-                GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(msg, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text(time, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 240.dp, max = 520.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Notifications", style = MaterialTheme.typography.headlineMedium)
+                if (notifications.isNotEmpty()) {
+                    Surface(shape = RoundedCornerShape(50), color = ElectricCyan.copy(alpha = 0.2f)) {
+                        Text("${notifications.size} Alerts", style = MaterialTheme.typography.labelSmall, color = ElectricCyan, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            if (notifications.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No live announcements yet. Admin broadcasts will appear right here and on your phone!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.subtleText
+                    )
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+                    items(notifications, key = { it.id }) { n ->
+                        val catColor = when (n.category.lowercase()) {
+                            "live" -> RoseAlert
+                            "omr" -> Color(0xFFEC4899)
+                            "ca" -> SaffronGold
+                            else -> ElectricCyan
+                        }
+                        GlassCard(cornerRadius = 14.dp, borderColor = catColor.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(shape = RoundedCornerShape(50), color = catColor.copy(alpha = 0.18f)) {
+                                        Text(n.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = catColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                    }
+                                    Text(timeFmt.format(java.util.Date(n.createdAt)), style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                                }
+                                Text(n.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(n.message, fontFamily = DevanagariFontFamily, fontSize = 13.sp, color = ext.subtleText)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

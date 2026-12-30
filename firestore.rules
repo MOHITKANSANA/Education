@@ -54,6 +54,8 @@ service cloud.firestore {
              (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 600)) &&
              isValidExamId(data.selectedExamId) &&
+             (!('selectedExamsCsv' in data) || (data.selectedExamsCsv is string && data.selectedExamsCsv.size() <= 200)) &&
+             (!('enrolledBatchIdsCsv' in data) || (data.enrolledBatchIdsCsv is string && data.enrolledBatchIdsCsv.size() <= 300)) &&
              data.xpPoints is int && data.xpPoints >= 0 && data.xpPoints <= 100000000 &&
              data.streakDays is int && data.streakDays >= 1 && data.streakDays <= 36500 &&
              data.todayMinutes is int && data.todayMinutes >= 0 && data.todayMinutes <= 14400 &&
@@ -132,6 +134,69 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidCmsNotification(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCmsAffair(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 300 &&
+             data.dateLabel is string && data.dateLabel.size() <= 80 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.summary is string && data.summary.size() <= 2000 &&
+             data.tag is string && data.tag.size() <= 60 &&
+             data.imageUrl is string && data.imageUrl.size() <= 700000 &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsQuestion(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.subjectTag is string && data.subjectTag.size() <= 80 &&
+             data.examTag is string && data.examTag.size() <= 80 &&
+             data.category is string && data.category.size() <= 40 &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 1000 &&
+             data.optionA is string && data.optionA.size() <= 400 &&
+             data.optionB is string && data.optionB.size() <= 400 &&
+             data.optionC is string && data.optionC.size() <= 400 &&
+             data.optionD is string && data.optionD.size() <= 400 &&
+             data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3 &&
+             data.explanation is string && data.explanation.size() <= 2000 &&
+             data.imageUrl is string && data.imageUrl.size() <= 700000 &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsChatMessage(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.lectureId is int && data.lectureId >= 0 && data.lectureId <= 100000000 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+             data.teacher is bool &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.timestampLabel is string && data.timestampLabel.size() <= 20 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLiveMatch(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 100 &&
+             data.guestUid is string && data.guestUid.size() <= 128 &&
+             data.guestName is string && data.guestName.size() <= 100 &&
+             data.examTag is string && data.examTag.size() <= 80 &&
+             data.status is string && data.status in ['waiting', 'active', 'finished'] &&
+             data.hostScore is int && data.hostScore >= 0 && data.hostScore <= 10000 &&
+             data.guestScore is int && data.guestScore >= 0 && data.guestScore <= 10000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
 
     // Trusted admins registry (managed server-side / Firebase Console only)
@@ -140,7 +205,7 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Shared CMS Lectures (published lectures readable by signed-in students; writes admin-only)
+    // Shared CMS Lectures (published readable by signed-in students; writes admin-only)
     match /cms_lectures/{lectureId} {
       allow get: if isValidId(lectureId) && isSignedIn() && (existing().published == true || isAdmin());
       allow list: if isSignedIn() && (existing().published == true || isAdmin());
@@ -162,7 +227,7 @@ service cloud.firestore {
       allow delete: if isValidId(lectureId) && isAdmin();
     }
 
-    // Shared Online OMR Tests (published tests readable by signed-in students; writes admin-only)
+    // Shared Online OMR Tests
     match /cms_omr_tests/{testId} {
       allow get: if isValidId(testId) && isSignedIn() && (existing().published == true || isAdmin());
       allow list: if isSignedIn() && (existing().published == true || isAdmin());
@@ -184,6 +249,108 @@ service cloud.firestore {
       allow delete: if isValidId(testId) && isAdmin();
     }
 
+    // Shared Admin Broadcast Notifications (read by all signed-in students, sent by admin only)
+    match /cms_notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(notifId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'title', 'message', 'category', 'published', 'createdAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'title', 'message', 'category', 'published', 'createdAt']) &&
+                       isValidCmsNotification(incoming());
+
+      allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    // Shared Daily Current Affairs (with image URL or compact gallery Base64)
+    match /cms_affairs/{affairId} {
+      allow get: if isValidId(affairId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(affairId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'headline', 'dateLabel', 'category', 'summary', 'tag', 'imageUrl', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'headline', 'dateLabel', 'category', 'summary', 'tag', 'imageUrl', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsAffair(incoming());
+
+      allow update: if isValidId(affairId) &&
+                       isAdmin() &&
+                       isValidCmsAffair(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['headline', 'dateLabel', 'category', 'summary', 'tag', 'imageUrl', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(affairId) && isAdmin();
+    }
+
+    // Shared MCQ Question Bank (with optional gallery image)
+    match /cms_questions/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(questionId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'subjectTag', 'examTag', 'category', 'questionText', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanation', 'imageUrl', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'subjectTag', 'examTag', 'category', 'questionText', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanation', 'imageUrl', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsQuestion(incoming());
+
+      allow update: if isValidId(questionId) &&
+                       isAdmin() &&
+                       isValidCmsQuestion(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['subjectTag', 'examTag', 'category', 'questionText', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanation', 'imageUrl', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(questionId) && isAdmin();
+    }
+
+    // Student Chat Messages (students send their own messages; admin reads & moderates ALL messages!)
+    match /cms_chat_messages/{msgId} {
+      allow get: if isValidId(msgId) && isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
+
+      allow create: if isValidId(msgId) &&
+                       isSignedIn() &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['senderUid', 'lectureId', 'senderName', 'teacher', 'message', 'timestampLabel', 'createdAt']) &&
+                       incoming().keys().hasOnly(['senderUid', 'lectureId', 'senderName', 'teacher', 'message', 'timestampLabel', 'createdAt']) &&
+                       isValidCmsChatMessage(incoming()) &&
+                       (incoming().teacher == false || isAdmin());
+
+      allow delete: if isValidId(msgId) && isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
+    }
+
+    // Real-Time 1v1 Live Quiz Matchmaking Rooms
+    match /live_matches/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn();
+      allow list: if isSignedIn() && existing().status == 'waiting';
+
+      allow create: if isValidId(matchId) &&
+                       isSignedIn() &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'waiting' &&
+                       incoming().keys().hasAll(['hostUid', 'hostName', 'guestUid', 'guestName', 'examTag', 'status', 'hostScore', 'guestScore', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'guestUid', 'guestName', 'examTag', 'status', 'hostScore', 'guestScore', 'createdAt', 'updatedAt']) &&
+                       isValidLiveMatch(incoming());
+
+      allow update: if isValidId(matchId) &&
+                       isSignedIn() &&
+                       isValidLiveMatch(incoming()) &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         request.auth.uid == existing().hostUid ||
+                         request.auth.uid == existing().guestUid ||
+                         (existing().status == 'waiting' && existing().guestUid == '' && incoming().guestUid == request.auth.uid)
+                       );
+
+      allow delete: if isValidId(matchId) && isSignedIn() && (request.auth.uid == existing().hostUid || isAdmin());
+    }
+
     // User profile & gamification stats (PII strictly owner-only; list denied except admin)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -192,7 +359,7 @@ service cloud.firestore {
       allow create: if isValidId(userId) &&
                        isOwner(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming(), userId);
 
       allow update: if isValidId(userId) &&
@@ -200,12 +367,14 @@ service cloud.firestore {
                        isValidUserProfile(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
                        (
                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['selectedExamId', 'selectedExamsCsv', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['selectedExamId', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['enrolledBatchIdsCsv', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt']) ||
-                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt'])
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt'])
                        );
 
       allow delete: if isValidId(userId) && isOwner(userId);

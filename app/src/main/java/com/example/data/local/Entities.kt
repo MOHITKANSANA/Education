@@ -22,7 +22,8 @@ data class BatchEntity(
     val bannerColorHex: String = "#2563EB",
     val bannerSecondaryHex: String = "#1E1B4B",
     val description: String,
-    val isKhazana: Boolean = false
+    val isKhazana: Boolean = false,
+    val isEnrolled: Boolean = false
 )
 
 @Entity(tableName = "admin_lectures")
@@ -75,7 +76,9 @@ data class CurrentAffairEntity(
     val category: String, // "Rajasthan" or "National"
     val summary: String,
     val tag: String = "RAS Pre/Mains",
-    val isBookmarked: Boolean = false
+    val isBookmarked: Boolean = false,
+    val imageUrl: String = "",
+    val cloudId: String = ""
 )
 
 @Entity(tableName = "questions")
@@ -92,7 +95,9 @@ data class QuestionEntity(
     val correctIndex: Int, // 0..3
     val explanation: String,
     val isBookmarked: Boolean = false,
-    val isMistake: Boolean = false
+    val isMistake: Boolean = false,
+    val imageUrl: String = "",
+    val cloudId: String = ""
 )
 
 @Entity(tableName = "lecture_notes")
@@ -123,7 +128,9 @@ data class ChatMessageEntity(
     val senderName: String,
     val isTeacher: Boolean,
     val message: String,
-    val timestampLabel: String
+    val timestampLabel: String,
+    val cloudId: String = "",
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "study_stats")
@@ -133,7 +140,8 @@ data class StudyStatEntity(
     val todayMinutes: Int = 0,
     val dailyGoalMinutes: Int = 180,
     val xpPoints: Int = 0,
-    val selectedExamId: String = "ras"
+    val selectedExamId: String = "ras",
+    val selectedExamsCsv: String = "ras"
 )
 
 @Entity(tableName = "mains_answers")
@@ -165,3 +173,14 @@ data class PdfResourceEntity(
     val isAudioAvailable: Boolean = false,
     val summaryText: String
 )
+
+@Entity(tableName = "app_notifications")
+data class NotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val title: String,
+    val message: String,
+    val category: String = "Notice",
+    val createdAt: Long = System.currentTimeMillis()
+)
+

@@ -32,7 +32,8 @@ import com.example.util.YouTubeUtils
 fun BatchesScreen(
     batches: List<BatchEntity>,
     lectures: List<LectureEntity>,
-    onSelectLecture: (LectureEntity) -> Unit
+    onSelectLecture: (LectureEntity) -> Unit,
+    onToggleEnroll: (BatchEntity) -> Unit = {}
 ) {
     var filterTab by remember { mutableStateOf("All") }
     var selectedBatchId by remember { mutableStateOf<Long?>(null) }
@@ -126,6 +127,9 @@ fun BatchesScreen(
                                 Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
                                     Text(batch.targetExam, style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                                 }
+                                Surface(shape = RoundedCornerShape(50), color = EmeraldNeon) {
+                                    Text("FREE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF052E16), fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                }
                                 if (batch.isKhazana) {
                                     Surface(shape = RoundedCornerShape(50), color = WarmGold) {
                                         Text("KHAZANA", style = MaterialTheme.typography.labelSmall, color = Color(0xFF1F1200), fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
@@ -154,6 +158,36 @@ fun BatchesScreen(
                         color = EmeraldNeon,
                         trackColor = ext.glassBorder
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (batch.isEnrolled) "✓ You are enrolled (100% Free)" else "All courses are FREE — enroll now",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (batch.isEnrolled) EmeraldNeon else ext.subtleText,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Button(
+                            onClick = { onToggleEnroll(batch) },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (batch.isEnrolled) EmeraldNeon.copy(alpha = 0.2f) else EmeraldNeon,
+                                contentColor = if (batch.isEnrolled) EmeraldNeon else Color(0xFF052E16)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 36.dp).testTag("enroll_batch_${batch.id}")
+                        ) {
+                            Icon(
+                                if (batch.isEnrolled) Icons.Filled.CheckCircle else Icons.Filled.AddTask,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(if (batch.isEnrolled) "Enrolled ✓" else "Enroll Free", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
                 }
             }
         }

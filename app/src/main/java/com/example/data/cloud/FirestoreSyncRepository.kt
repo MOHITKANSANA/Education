@@ -163,6 +163,8 @@ class FirestoreSyncRepository(
                     "email" to safeEmail,
                     "photoUrl" to safePhoto,
                     "selectedExamId" to safeExam,
+                    "selectedExamsCsv" to safeExam,
+                    "enrolledBatchIdsCsv" to "",
                     "xpPoints" to defaultXp.coerceIn(0L, 100_000_000L),
                     "streakDays" to defaultStreak.coerceIn(1L, 36_500L),
                     "todayMinutes" to defaultTodayMinutes.coerceIn(0L, 14_400L),
@@ -195,16 +197,24 @@ class FirestoreSyncRepository(
         }
     }
 
-    suspend fun updateSelectedExam(examId: String): Result<Unit> {
+    suspend fun updateSelectedExam(examId: String, examsCsv: String = examId): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val safeExam = examId.takeIf { it in VALID_EXAM_IDS } ?: "ras"
+            val safeCsv = examsCsv.split(",")
+                .map { it.trim() }
+                .filter { it in VALID_EXAM_IDS }
+                .distinct()
+                .ifEmpty { listOf(safeExam) }
+                .joinToString(",")
+                .take(200)
             val ref = db.collection("users").document(uid)
             docPath = ref.path
             ref.update(
                 mapOf(
                     "selectedExamId" to safeExam,
+                    "selectedExamsCsv" to safeCsv,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
             ).await()
@@ -216,6 +226,50 @@ class FirestoreSyncRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun updateEnrolledBatches(enrolledIdsCsv: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val safeCsv = enrolledIdsCsv.split(",")
+                .map { it.trim() }
+                .filter { it.all(Char::isDigit) && it.isNotEmpty() }
+                .distinct()
+                .joinToString(",")
+                .take(300)
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            ref.update(
+                mapOf(
+                    "enrolledBatchIdsCsv" to safeCsv,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAllUsersForAdmin(): Flow<List<CloudUserProfile>> =
+        db.collection("users")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudUserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "users")
+                }
+                emit(emptyList())
+            }
 
     suspend fun updateStats(
         xpPoints: Long,
@@ -617,4 +671,387 @@ class FirestoreSyncRepository(
             Result.failure(e)
         }
     }
+
+    // --- Shared Broadcast Notifications (Admin -> All Student Phones) ---
+
+    fun observePublishedNotifications(): Flow<List<CloudNotification>> =
+        db.collection("cms_notifications")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_notifications")
+                }
+                emit(emptyList())
+            }
+
+    suspend fun sendBroadcastNotification(
+        title: String,
+        message: String,
+        category: String = "Notice",
+    ): Result<String> {
+        var docPath = "cms_notifications"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("cms_notifications").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "ownerUid" to uid,
+                    "title" to title.trim().take(160).ifBlank { "SuperEdu Alert" },
+                    "message" to message.trim().take(1000).ifBlank { "New update available!" },
+                    "category" to category.trim().take(40).ifBlank { "Notice" },
+                    "published" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBroadcastNotification(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_notifications/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_notifications").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Shared Daily Current Affairs (with Image URL or Gallery Data URI) ---
+
+    fun observePublishedAffairs(): Flow<List<CloudCurrentAffair>> =
+        db.collection("cms_affairs")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudCurrentAffair::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_affairs")
+                }
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsAffair(
+        cloudId: String,
+        headline: String,
+        dateLabel: String,
+        category: String,
+        summary: String,
+        tag: String,
+        imageUrl: String,
+    ): Result<String> {
+        var docPath = "cms_affairs"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_affairs")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            docPath = ref.path
+            val exists = cloudId.isNotBlank() && ref.get().await().exists()
+            val safeImage = imageUrl.trim().take(650_000)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "headline" to headline.trim().take(300).ifBlank { "Current Affair" },
+                        "dateLabel" to dateLabel.trim().take(80),
+                        "category" to category.trim().take(40).ifBlank { "Rajasthan" },
+                        "summary" to summary.trim().take(2000),
+                        "tag" to tag.trim().take(60),
+                        "imageUrl" to safeImage,
+                        "published" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "headline" to headline.trim().take(300).ifBlank { "Current Affair" },
+                        "dateLabel" to dateLabel.trim().take(80),
+                        "category" to category.trim().take(40).ifBlank { "Rajasthan" },
+                        "summary" to summary.trim().take(2000),
+                        "tag" to tag.trim().take(60),
+                        "imageUrl" to safeImage,
+                        "published" to true,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsAffair(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_affairs/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_affairs").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Shared MCQ Bank (with Optional Gallery/URL Image) ---
+
+    fun observePublishedQuestions(): Flow<List<CloudQuestion>> =
+        db.collection("cms_questions")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudQuestion::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_questions")
+                }
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsQuestion(
+        cloudId: String,
+        subjectTag: String,
+        examTag: String,
+        category: String,
+        questionText: String,
+        optionA: String,
+        optionB: String,
+        optionC: String,
+        optionD: String,
+        correctIndex: Int,
+        explanation: String,
+        imageUrl: String,
+    ): Result<String> {
+        var docPath = "cms_questions"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_questions")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            docPath = ref.path
+            val exists = cloudId.isNotBlank() && ref.get().await().exists()
+            val safeImage = imageUrl.trim().take(650_000)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "subjectTag" to subjectTag.trim().take(80),
+                        "examTag" to examTag.trim().take(80),
+                        "category" to category.trim().take(40).ifBlank { "OMR" },
+                        "questionText" to questionText.trim().take(1000).ifBlank { "Question" },
+                        "optionA" to optionA.trim().take(400),
+                        "optionB" to optionB.trim().take(400),
+                        "optionC" to optionC.trim().take(400),
+                        "optionD" to optionD.trim().take(400),
+                        "correctIndex" to correctIndex.coerceIn(0, 3).toLong(),
+                        "explanation" to explanation.trim().take(2000),
+                        "imageUrl" to safeImage,
+                        "published" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "subjectTag" to subjectTag.trim().take(80),
+                        "examTag" to examTag.trim().take(80),
+                        "category" to category.trim().take(40).ifBlank { "OMR" },
+                        "questionText" to questionText.trim().take(1000).ifBlank { "Question" },
+                        "optionA" to optionA.trim().take(400),
+                        "optionB" to optionB.trim().take(400),
+                        "optionC" to optionC.trim().take(400),
+                        "optionD" to optionD.trim().take(400),
+                        "correctIndex" to correctIndex.coerceIn(0, 3).toLong(),
+                        "explanation" to explanation.trim().take(2000),
+                        "imageUrl" to safeImage,
+                        "published" to true,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsQuestion(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_questions/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_questions").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Shared Chat Messages (Students send; Admin sees & moderates all!) ---
+
+    fun observeAllChatMessagesForAdmin(): Flow<List<CloudChatMessage>> =
+        db.collection("cms_chat_messages")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudChatMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                if (firestoreError != null) {
+                    handleFirestoreError(firestoreError, OperationType.LIST, "cms_chat_messages")
+                }
+                emit(emptyList())
+            }
+
+    suspend fun sendCmsChatMessage(
+        lectureId: Long,
+        senderName: String,
+        message: String,
+        timestampLabel: String,
+    ): Result<String> {
+        var docPath = "cms_chat_messages"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("cms_chat_messages").document()
+            docPath = ref.path
+            ref.set(
+                mapOf(
+                    "senderUid" to uid,
+                    "lectureId" to lectureId.coerceIn(0L, 100_000_000L),
+                    "senderName" to senderName.trim().take(100).ifBlank { "Student" },
+                    "teacher" to false,
+                    "message" to message.trim().take(1000),
+                    "timestampLabel" to timestampLabel.trim().take(20),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsChatMessage(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        val docPath = "cms_chat_messages/$cloudId"
+        return try {
+            requireUserId()
+            db.collection("cms_chat_messages").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Real-Time 1v1 Live Match Check (If no opponent found, prompt Play vs Computer) ---
+
+    suspend fun findWaitingOpponent(examTag: String): Result<CloudLiveMatch?> {
+        return try {
+            val uid = requireUserId()
+            val snap = db.collection("live_matches")
+                .whereEqualTo("status", "waiting")
+                .get()
+                .await()
+            val matches = snap.toObjects(CloudLiveMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val candidate = matches.firstOrNull {
+                it.hostUid != uid && it.guestUid.isBlank() &&
+                    (examTag.isBlank() || it.examTag.equals(examTag, ignoreCase = true) || matches.size == 1)
+            }
+            Result.success(candidate)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "live_matches")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createWaitingMatch(hostName: String, examTag: String): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("live_matches").document()
+            ref.set(
+                mapOf(
+                    "hostUid" to uid,
+                    "hostName" to hostName.trim().take(100).ifBlank { "Player" },
+                    "guestUid" to "",
+                    "guestName" to "",
+                    "examTag" to examTag.trim().take(80).ifBlank { "RPSC RAS" },
+                    "status" to "waiting",
+                    "hostScore" to 0L,
+                    "guestScore" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "live_matches")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLiveMatch(matchId: String) {
+        if (matchId.isBlank()) return
+        runCatching {
+            db.collection("live_matches").document(matchId).delete().await()
+        }
+    }
 }
+

@@ -91,7 +91,7 @@ class SuperEduAiRepository {
     private fun quizConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = quizSchema
-        maxOutputTokens = 4096
+        maxOutputTokens = 8192
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -180,13 +180,19 @@ class SuperEduAiRepository {
         difficulty: String
     ): List<QuestionEntity> {
         val safeCount = count.coerceIn(3, 8)
+        val hardGuidance = if (difficulty.contains("Hard", ignoreCase = true) || difficulty.contains("Tough", ignoreCase = true) || difficulty.contains("RAS Mains", ignoreCase = true)) {
+            "- Make these genuinely TOUGH, analytical, multi-statement or conceptual RPSC RAS Prelims/Mains-level questions with close tricky distractors.\n" +
+                "- Test deep facts (districts, constitutional articles, exact dates, geographical correlations, or multi-step reasoning)."
+        } else {
+            "- Make options realistic and exam-accurate with clear distractors."
+        }
         val prompt = """
             Generate exactly $safeCount high-quality multiple choice questions (MCQs) for Indian competitive exams.
             Exam: $examTag
             Topic: $topic
             Difficulty: $difficulty
             Requirements:
-            - Make options realistic and exam-accurate.
+            $hardGuidance
             - Include a crisp bilingual (Hindi + English key terms) explanation for each question.
             - correctIndex must be 0, 1, 2, or 3.
         """.trimIndent()

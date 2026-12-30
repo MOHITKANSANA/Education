@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,18 +23,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.cloud.CloudChatMessage
+import com.example.data.cloud.CloudUserProfile
 import com.example.data.local.*
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SmartImage
 import com.example.ui.theme.*
 import com.example.util.GoogleDriveUtils
+import com.example.util.ImageDataUtils
 import com.example.util.YouTubeUtils
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -43,11 +52,15 @@ import java.util.Locale
 @Composable
 fun AdminPanelScreen(
     users: List<UserProfileEntity>,
+    cloudUsers: List<CloudUserProfile> = emptyList(),
     batches: List<BatchEntity>,
     lectures: List<LectureEntity>,
     omrTests: List<OmrTestEntity>,
     currentAffairs: List<CurrentAffairEntity>,
     questions: List<QuestionEntity>,
+    notifications: List<NotificationEntity> = emptyList(),
+    cloudChatMessages: List<CloudChatMessage> = emptyList(),
+    localChatMessages: List<ChatMessageEntity> = emptyList(),
     pdfCount: Int,
     backupJson: String,
     onBack: () -> Unit,
@@ -61,6 +74,10 @@ fun AdminPanelScreen(
     onDeleteAffair: (CurrentAffairEntity) -> Unit,
     onSaveQuestion: (QuestionEntity) -> Unit,
     onDeleteQuestion: (QuestionEntity) -> Unit,
+    onSendBroadcast: (String, String, String) -> Unit = { _, _, _ -> },
+    onDeleteNotification: (NotificationEntity) -> Unit = {},
+    onDeleteCloudChat: (CloudChatMessage) -> Unit = {},
+    onDeleteLocalChat: (ChatMessageEntity) -> Unit = {},
     onDeleteUser: (UserProfileEntity) -> Unit,
     onRefreshBackup: () -> Unit,
     onGetExportJson: suspend () -> String,
@@ -168,22 +185,36 @@ fun AdminPanelScreen(
                 }
             }
         } else {
+            val totalStudents = if (cloudUsers.isNotEmpty()) cloudUsers.size else users.size
+            val totalChats = if (cloudChatMessages.isNotEmpty()) cloudChatMessages.size else localChatMessages.size
             ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 12.dp) {
-                listOf("Overview", "Students (${users.size})", "Batches", "YT + Drive PDF", "Online OMR", "CA & MCQs", "DB Backup").forEachIndexed { idx, label ->
+                listOf(
+                    "Overview",
+                    "Students ($totalStudents)",
+                    "Batches",
+                    "YT + Drive PDF",
+                    "Online OMR",
+                    "CA & MCQs",
+                    "Broadcast (${notifications.size})",
+                    "Chat ($totalChats)",
+                    "DB Backup"
+                ).forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
-                        if (idx == 6) onRefreshBackup()
+                        if (idx == 8) onRefreshBackup()
                     }, text = { Text(label, fontWeight = FontWeight.SemiBold) })
                 }
             }
 
             when (activeTab) {
-                0 -> AdminOverviewTab(users.size, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
-                1 -> AdminStudentsTab(users, onDeleteUser)
+                0 -> AdminOverviewTab(totalStudents, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
+                1 -> AdminStudentsTab(cloudUsers, users, onDeleteUser)
                 2 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
                 3 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
                 4 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
                 5 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
+                6 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
+                7 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
                 else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
             }
         }
@@ -224,30 +255,110 @@ private fun AdminOverviewTab(userCount: Int, batchCount: Int, lectureCount: Int,
 }
 
 @Composable
-private fun AdminStudentsTab(users: List<UserProfileEntity>, onDeleteUser: (UserProfileEntity) -> Unit) {
+private fun AdminStudentsTab(
+    cloudUsers: List<CloudUserProfile>,
+    users: List<UserProfileEntity>,
+    onDeleteUser: (UserProfileEntity) -> Unit
+) {
     val formatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
     val ext = LocalSuperEduColors.current
+    val enrolledCount = cloudUsers.count { it.enrolledBatchIdsCsv.isNotBlank() }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (users.isEmpty()) {
-            item { Text("No local students registered yet.", color = ext.subtleText) }
+        item {
+            GlassCard(cornerRadius = 16.dp, borderColor = ElectricCyan.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Google Cloud Students", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("${cloudUsers.size} synced • $enrolledCount enrolled • ${cloudUsers.size - enrolledCount} not enrolled", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.2f)) {
+                        Text("LIVE", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                }
+            }
         }
-        items(users, key = { it.id }) { u ->
-            GlassCard(cornerRadius = 16.dp, borderColor = if (u.isLoggedIn) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(u.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            if (u.isLoggedIn) {
-                                Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.2f)) {
-                                    Text("ACTIVE", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+
+        if (cloudUsers.isNotEmpty()) {
+            items(cloudUsers, key = { "cloud_${it.userId.ifBlank { it.id }}" }) { cu ->
+                val enrolledList = cu.enrolledBatchIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                val streams = cu.selectedExamsCsv.ifBlank { cu.selectedExamId }.uppercase().replace(",", ", ")
+                GlassCard(
+                    cornerRadius = 16.dp,
+                    borderColor = if (enrolledList.isNotEmpty()) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AsyncImage(
+                            model = cu.photoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
+                            contentDescription = cu.displayName,
+                            error = painterResource(R.drawable.img_student_avatar),
+                            placeholder = painterResource(R.drawable.img_student_avatar),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(CircleShape)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(cu.displayName.ifBlank { "Student" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (enrolledList.isNotEmpty()) EmeraldNeon.copy(alpha = 0.2f) else RoseAlert.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        if (enrolledList.isNotEmpty()) "Enrolled (${enrolledList.size})" else "Not Enrolled",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (enrolledList.isNotEmpty()) EmeraldNeon else RoseAlert,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
+                            if (!cu.email.isNullOrBlank()) {
+                                Text(cu.email, style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                            }
+                            Text("Streams: $streams • XP: ${cu.xpPoints} • Streak: ${cu.streakDays}d", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
                         }
-                        Text("+91 ${u.mobileNumber} • Target: ${u.selectedExamId.uppercase()}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
-                        Text("Joined: ${formatter.format(Date(u.joinedAt))}", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
                     }
-                    IconButton(onClick = { onDeleteUser(u) }) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove student", tint = RoseAlert)
+                }
+            }
+        } else if (users.isEmpty()) {
+            item { Text("No students synced yet. Sign in with Google as a student to appear here.", color = ext.subtleText) }
+        }
+
+        if (users.isNotEmpty()) {
+            item {
+                Text("Local Device Profiles", style = MaterialTheme.typography.labelLarge, color = ext.subtleText, modifier = Modifier.padding(top = 6.dp))
+            }
+            items(users, key = { it.id }) { u ->
+                GlassCard(cornerRadius = 16.dp, borderColor = if (u.isLoggedIn) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder, modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(u.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                if (u.isLoggedIn) {
+                                    Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.2f)) {
+                                        Text("ACTIVE", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    }
+                                }
+                            }
+                            Text("+91 ${u.mobileNumber} • Target: ${u.selectedExamId.uppercase()}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                            Text("Joined: ${formatter.format(Date(u.joinedAt))}", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                        }
+                        IconButton(onClick = { onDeleteUser(u) }) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove student", tint = RoseAlert)
+                        }
                     }
                 }
             }
@@ -605,12 +716,16 @@ private fun AdminAffairsQuestionsTab(
     onSaveQuestion: (QuestionEntity) -> Unit,
     onDeleteQuestion: (QuestionEntity) -> Unit
 ) {
+    val context = LocalContext.current
     var editingAffairId by remember { mutableLongStateOf(0L) }
+    var editingAffairCloudId by remember { mutableStateOf("") }
     var headline by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
     var caCategory by remember { mutableStateOf("Rajasthan") }
+    var caImageUrl by remember { mutableStateOf("") }
 
     var editingQId by remember { mutableLongStateOf(0L) }
+    var editingQCloudId by remember { mutableStateOf("") }
     var qSubject by remember { mutableStateOf("Rajasthan GK") }
     var qExam by remember { mutableStateOf("RPSC RAS") }
     var qText by remember { mutableStateOf("") }
@@ -620,17 +735,61 @@ private fun AdminAffairsQuestionsTab(
     var optD by remember { mutableStateOf("") }
     var correctIdx by remember { mutableIntStateOf(0) }
     var explanation by remember { mutableStateOf("") }
+    var qImageUrl by remember { mutableStateOf("") }
+
+    val caGalleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            ImageDataUtils.uriToCompactDataUri(context, uri)?.let { dataUri ->
+                caImageUrl = dataUri
+            }
+        }
+    }
+
+    val qGalleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            ImageDataUtils.uriToCompactDataUri(context, uri)?.let { dataUri ->
+                qImageUrl = dataUri
+            }
+        }
+    }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             GlassCard(cornerRadius = 18.dp, borderColor = if (editingAffairId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (editingAffairId > 0L) "Edit Current Affair" else "Add Current Affair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (editingAffairId > 0L) TextButton(onClick = { editingAffairId = 0L; headline = ""; summary = "" }) { Text("Cancel") }
+                        Text(if (editingAffairId > 0L) "Edit Current Affair" else "Add Current Affair (Cloud + Image)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (editingAffairId > 0L) TextButton(onClick = { editingAffairId = 0L; editingAffairCloudId = ""; headline = ""; summary = ""; caImageUrl = "" }) { Text("Cancel") }
                     }
                     OutlinedTextField(value = headline, onValueChange = { headline = it }, label = { Text("Headline") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Summary") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = if (ImageDataUtils.isDataUri(caImageUrl)) "[Gallery Photo Attached ✓]" else caImageUrl,
+                        onValueChange = { if (!ImageDataUtils.isDataUri(it)) caImageUrl = it },
+                        label = { Text("Image URL (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(
+                            onClick = { caGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.weight(1f).testTag("ca_pick_gallery_btn")
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pick from Gallery", fontSize = 12.sp)
+                        }
+                        if (caImageUrl.isNotBlank()) {
+                            OutlinedButton(onClick = { caImageUrl = "" }) { Text("Clear", fontSize = 12.sp) }
+                        }
+                    }
+                    if (caImageUrl.isNotBlank()) {
+                        SmartImage(
+                            model = caImageUrl,
+                            contentDescription = "Current Affair Preview",
+                            modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Rajasthan", "National").forEach { c ->
                             FilterChip(selected = caCategory == c, onClick = { caCategory = c }, label = { Text(c) })
@@ -639,12 +798,22 @@ private fun AdminAffairsQuestionsTab(
                     Button(
                         onClick = {
                             if (headline.isNotBlank()) {
-                                onSaveAffair(CurrentAffairEntity(id = editingAffairId, headline = headline, date = "Updated • Admin", category = caCategory, summary = summary))
-                                editingAffairId = 0L; headline = ""; summary = ""
+                                onSaveAffair(
+                                    CurrentAffairEntity(
+                                        id = editingAffairId,
+                                        cloudId = editingAffairCloudId,
+                                        headline = headline,
+                                        date = "Updated • Admin",
+                                        category = caCategory,
+                                        summary = summary,
+                                        imageUrl = caImageUrl
+                                    )
+                                )
+                                editingAffairId = 0L; editingAffairCloudId = ""; headline = ""; summary = ""; caImageUrl = ""
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (editingAffairId > 0L) "Update Affair" else "Publish Current Affair") }
+                    ) { Text(if (editingAffairId > 0L) "Update Affair (Cloud Sync)" else "Publish Current Affair") }
                 }
             }
         }
@@ -652,14 +821,41 @@ private fun AdminAffairsQuestionsTab(
             GlassCard(cornerRadius = 18.dp, borderColor = if (editingQId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (editingQId > 0L) "Edit MCQ / OMR Question" else "Add MCQ / OMR Question", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (editingQId > 0L) TextButton(onClick = { editingQId = 0L; qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = "" }) { Text("Cancel") }
+                        Text(if (editingQId > 0L) "Edit MCQ / OMR Question" else "Add MCQ / OMR Question (Cloud + Image)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (editingQId > 0L) TextButton(onClick = { editingQId = 0L; editingQCloudId = ""; qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""; qImageUrl = "" }) { Text("Cancel") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(value = qSubject, onValueChange = { qSubject = it }, label = { Text("Subject") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = qExam, onValueChange = { qExam = it }, label = { Text("Exam") }, modifier = Modifier.weight(1f))
                     }
                     OutlinedTextField(value = qText, onValueChange = { qText = it }, label = { Text("Question Prompt") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = if (ImageDataUtils.isDataUri(qImageUrl)) "[Gallery Photo Attached ✓]" else qImageUrl,
+                        onValueChange = { if (!ImageDataUtils.isDataUri(it)) qImageUrl = it },
+                        label = { Text("Question Image URL (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(
+                            onClick = { qGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.weight(1f).testTag("mcq_pick_gallery_btn")
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pick from Gallery", fontSize = 12.sp)
+                        }
+                        if (qImageUrl.isNotBlank()) {
+                            OutlinedButton(onClick = { qImageUrl = "" }) { Text("Clear", fontSize = 12.sp) }
+                        }
+                    }
+                    if (qImageUrl.isNotBlank()) {
+                        SmartImage(
+                            model = qImageUrl,
+                            contentDescription = "Question Image Preview",
+                            modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text("Option B") }, modifier = Modifier.weight(1f))
@@ -680,6 +876,7 @@ private fun AdminAffairsQuestionsTab(
                                 onSaveQuestion(
                                     QuestionEntity(
                                         id = editingQId,
+                                        cloudId = editingQCloudId,
                                         subjectTag = qSubject,
                                         examTag = qExam,
                                         category = "OMR",
@@ -689,22 +886,26 @@ private fun AdminAffairsQuestionsTab(
                                         optionC = optC.ifBlank { "Option C" },
                                         optionD = optD.ifBlank { "Option D" },
                                         correctIndex = correctIdx,
-                                        explanation = explanation
+                                        explanation = explanation,
+                                        imageUrl = qImageUrl
                                     )
                                 )
-                                editingQId = 0L; qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""
+                                editingQId = 0L; editingQCloudId = ""; qText = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""; qImageUrl = ""
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (editingQId > 0L) "Update Question" else "Add Question to OMR Bank") }
+                    ) { Text(if (editingQId > 0L) "Update Question (Cloud Sync)" else "Add Question to OMR Bank") }
                 }
             }
         }
         items(affairs, key = { "ca_${it.id}" }) { a ->
             GlassCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (a.imageUrl.isNotBlank()) {
+                        SmartImage(model = a.imageUrl, contentDescription = a.headline, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                    }
                     Text(a.headline, fontFamily = DevanagariFontFamily, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { editingAffairId = a.id; headline = a.headline; summary = a.summary; caCategory = a.category }) {
+                    IconButton(onClick = { editingAffairId = a.id; editingAffairCloudId = a.cloudId; headline = a.headline; summary = a.summary; caCategory = a.category; caImageUrl = a.imageUrl }) {
                         Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = SaffronGold)
                     }
                     IconButton(onClick = { onDeleteAffair(a) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = RoseAlert) }
@@ -713,13 +914,119 @@ private fun AdminAffairsQuestionsTab(
         }
         items(questions, key = { "q_${it.id}" }) { q ->
             GlassCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (q.imageUrl.isNotBlank()) {
+                        SmartImage(model = q.imageUrl, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+                    }
                     Text(q.questionText, fontFamily = DevanagariFontFamily, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     IconButton(onClick = {
-                        editingQId = q.id; qSubject = q.subjectTag; qExam = q.examTag; qText = q.questionText
-                        optA = q.optionA; optB = q.optionB; optC = q.optionC; optD = q.optionD; correctIdx = q.correctIndex; explanation = q.explanation
+                        editingQId = q.id; editingQCloudId = q.cloudId; qSubject = q.subjectTag; qExam = q.examTag; qText = q.questionText
+                        optA = q.optionA; optB = q.optionB; optC = q.optionC; optD = q.optionD; correctIdx = q.correctIndex; explanation = q.explanation; qImageUrl = q.imageUrl
                     }) { Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = SaffronGold) }
                     IconButton(onClick = { onDeleteQuestion(q) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = RoseAlert) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminBroadcastTab(
+    notifications: List<NotificationEntity>,
+    onSendBroadcast: (String, String, String) -> Unit,
+    onDeleteNotification: (NotificationEntity) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Live") }
+    val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            GlassCard(cornerRadius = 18.dp, borderColor = RoseAlert.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Send Real Phone + In-App Notification", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Alert Title") }, placeholder = { Text("e.g., Live RAS Class Starting Now!") }, modifier = Modifier.fillMaxWidth().testTag("broadcast_title_input"))
+                    OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Message Body") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("broadcast_message_input"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Live", "Notice", "OMR", "CA").forEach { cat ->
+                            FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank() && message.isNotBlank()) {
+                                onSendBroadcast(title.trim(), message.trim(), category)
+                                title = ""; message = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RoseAlert),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_broadcast_btn")
+                    ) {
+                        Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Send to All Phones", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+        items(notifications, key = { it.id }) { n ->
+            GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("${n.category.uppercase()} • ${fmt.format(Date(n.createdAt))}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        Text(n.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(n.message, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = LocalSuperEduColors.current.subtleText)
+                    }
+                    IconButton(onClick = { onDeleteNotification(n) }) {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete alert", tint = RoseAlert)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminChatModerationTab(
+    cloudMessages: List<CloudChatMessage>,
+    localMessages: List<ChatMessageEntity>,
+    onDeleteCloudChat: (CloudChatMessage) -> Unit,
+    onDeleteLocalChat: (ChatMessageEntity) -> Unit
+) {
+    val ext = LocalSuperEduColors.current
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (cloudMessages.isEmpty() && localMessages.isEmpty()) {
+            item {
+                Text("No student chat messages yet. Messages sent inside any lecture player appear here for moderation.", color = ext.subtleText)
+            }
+        } else if (cloudMessages.isNotEmpty()) {
+            items(cloudMessages, key = { "cc_${it.id}" }) { m ->
+                GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${m.senderName} • Lec #${m.lectureId} • ${m.timestampLabel}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                            Text(m.message, fontFamily = DevanagariFontFamily, fontSize = 13.sp)
+                        }
+                        IconButton(onClick = { onDeleteCloudChat(m) }) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete message", tint = RoseAlert)
+                        }
+                    }
+                }
+            }
+        } else {
+            items(localMessages, key = { "lc_${it.id}" }) { m ->
+                GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${m.senderName} • Lec #${m.lectureId} • ${m.timestampLabel}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                            Text(m.message, fontFamily = DevanagariFontFamily, fontSize = 13.sp)
+                        }
+                        IconButton(onClick = { onDeleteLocalChat(m) }) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete message", tint = RoseAlert)
+                        }
+                    }
                 }
             }
         }

@@ -15,6 +15,8 @@ data class CloudUserProfile(
     val email: String? = null,
     val photoUrl: String? = null,
     val selectedExamId: String = "ras",
+    val selectedExamsCsv: String = "ras",
+    val enrolledBatchIdsCsv: String = "",
     val xpPoints: Long = 0L,
     val streakDays: Long = 1L,
     val todayMinutes: Long = 0L,
@@ -107,6 +109,84 @@ data class CloudOmrTest(
     val negativeMarks: Double = 0.66,
     val answerKey: String = "",
     val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudNotification(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val title: String = "",
+    val message: String = "",
+    val category: String = "Notice",
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudCurrentAffair(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val headline: String = "",
+    val dateLabel: String = "",
+    val category: String = "Rajasthan",
+    val summary: String = "",
+    val tag: String = "RAS Pre/Mains",
+    val imageUrl: String = "",
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudQuestion(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val subjectTag: String = "Rajasthan GK",
+    val examTag: String = "RPSC RAS",
+    val category: String = "OMR",
+    val questionText: String = "",
+    val optionA: String = "",
+    val optionB: String = "",
+    val optionC: String = "",
+    val optionD: String = "",
+    val correctIndex: Long = 0L,
+    val explanation: String = "",
+    val imageUrl: String = "",
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudChatMessage(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val lectureId: Long = 0L,
+    val senderName: String = "",
+    val teacher: Boolean = false,
+    val message: String = "",
+    val timestampLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudLiveMatch(
+    @DocumentId val id: String = "",
+    val hostUid: String = "",
+    val hostName: String = "",
+    val guestUid: String = "",
+    val guestName: String = "",
+    val examTag: String = "RPSC RAS",
+    val status: String = "waiting", // "waiting", "active", "finished"
+    val hostScore: Long = 0L,
+    val guestScore: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )

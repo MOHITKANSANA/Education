@@ -20,9 +20,10 @@ import androidx.room.RoomDatabase
         MainsAnswerEntity::class,
         CustomTrackItemEntity::class,
         PdfResourceEntity::class,
-        OmrTestEntity::class
+        OmrTestEntity::class,
+        NotificationEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SuperEduDatabase : RoomDatabase() {

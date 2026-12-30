@@ -139,42 +139,66 @@ fun SplashScreen(onFinished: () -> Unit) {
             Spacer(modifier = Modifier.height(24.dp))
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(134.dp)
-                        .scale(emblemScale.value)
-                        .rotate(emblemRotation.value)
-                        .clip(RoundedCornerShape(32.dp))
-                        .border(
-                            width = 2.dp,
-                            brush = Brush.linearGradient(listOf(SaffronGold, ElectricCyan, RoyalBlueLight)),
-                            shape = RoundedCornerShape(32.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncImage(
-                        model = R.drawable.ic_superedu_crest,
-                        contentDescription = "SuperEdu PRO MAX Emblem",
-                        placeholder = previewCrest,
-                        error = previewCrest,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Golden light sweep beam across emblem
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(186.dp)) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(Color.Transparent, WarmGold.copy(alpha = 0.35f), Color.Transparent),
-                                    start = Offset(sweepX, 0f),
-                                    end = Offset(sweepX + 90f, 180f)
-                                )
+                            .size((154f + drift * 24f).dp)
+                            .alpha(0.45f - drift * 0.2f)
+                            .clip(CircleShape)
+                            .border(
+                                width = 1.5.dp,
+                                brush = Brush.linearGradient(listOf(ElectricCyan, Color.Transparent, SaffronGold)),
+                                shape = CircleShape
                             )
                     )
+                    Box(
+                        modifier = Modifier
+                            .size((138f + (1f - drift) * 14f).dp)
+                            .alpha(0.55f)
+                            .clip(CircleShape)
+                            .border(
+                                width = 1.dp,
+                                color = WarmGold.copy(alpha = 0.55f),
+                                shape = CircleShape
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(134.dp)
+                            .scale(emblemScale.value)
+                            .rotate(emblemRotation.value)
+                            .clip(RoundedCornerShape(32.dp))
+                            .border(
+                                width = 2.dp,
+                                brush = Brush.linearGradient(listOf(SaffronGold, ElectricCyan, RoyalBlueLight)),
+                                shape = RoundedCornerShape(32.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = R.drawable.ic_superedu_crest,
+                            contentDescription = "SuperEdu PRO MAX Emblem",
+                            placeholder = previewCrest,
+                            error = previewCrest,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Golden light sweep beam across emblem
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(Color.Transparent, WarmGold.copy(alpha = 0.35f), Color.Transparent),
+                                        start = Offset(sweepX, 0f),
+                                        end = Offset(sweepX + 90f, 180f)
+                                    )
+                                )
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 Text(
                     text = "SuperEdu PRO MAX",

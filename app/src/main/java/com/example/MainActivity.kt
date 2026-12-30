@@ -1,9 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,15 +17,29 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,11 +57,17 @@ import com.example.ui.components.FloatingPillBottomNav
 import com.example.ui.components.StatusToastBanner
 import com.example.ui.screens.*
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.EmeraldNeon
+import com.example.ui.theme.RoseAlert
+import com.example.ui.theme.SaffronGold
 import com.example.ui.theme.SuperEduTheme
+import com.example.util.AppNotificationHelper
 import com.example.viewmodel.AppScreen
 import com.example.viewmodel.EXAM_CATALOG
 import com.example.viewmodel.MainTab
 import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -119,6 +144,23 @@ private fun AuthenticatedSuperEduHost(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        AppNotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     // Keyed by user.uid so switching accounts tears down and recreates state cleanly
     val vm: MainViewModel = viewModel(
         key = user.uid,
@@ -138,6 +180,14 @@ private fun AuthenticatedSuperEduHost(
                     authDisplayName = user.displayName ?: user.email?.substringBefore("@") ?: "Student",
                     authEmail = user.email,
                     userPhotoUrl = user.photoUrl?.toString(),
+                    onNewBroadcast = { n ->
+                        AppNotificationHelper.showBroadcastNotification(
+                            context = app,
+                            notificationId = (n.cloudId.hashCode()).takeIf { it != 0 } ?: n.id.toInt(),
+                            title = n.title,
+                            body = n.message
+                        )
+                    }
                 )
             }
         }
@@ -159,12 +209,14 @@ private fun SuperEduApp(
     val currentScreen by vm.currentScreen.collectAsStateWithLifecycle()
     val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
     val selectedExamId by vm.selectedExamId.collectAsStateWithLifecycle()
+    val selectedExamIds by vm.selectedExamIds.collectAsStateWithLifecycle()
     val toolDestination by vm.toolDestination.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
 
     val studentName by vm.studentDisplayName.collectAsStateWithLifecycle()
     val cloudSyncLabel by vm.cloudSyncLabel.collectAsStateWithLifecycle()
     val allUsers by vm.allUsers.collectAsStateWithLifecycle()
+    val cloudUsers by vm.cloudUsers.collectAsStateWithLifecycle()
     val batches by vm.batches.collectAsStateWithLifecycle()
     val lectures by vm.lectures.collectAsStateWithLifecycle()
     val videoProgress by vm.videoProgress.collectAsStateWithLifecycle()
@@ -173,11 +225,15 @@ private fun SuperEduApp(
     val notes by vm.notes.collectAsStateWithLifecycle()
     val vocabCards by vm.vocabCards.collectAsStateWithLifecycle()
     val chatMessages by vm.chatMessages.collectAsStateWithLifecycle()
+    val cloudChatMessages by vm.cloudChatMessages.collectAsStateWithLifecycle()
+    val notifications by vm.notifications.collectAsStateWithLifecycle()
     val stats by vm.stats.collectAsStateWithLifecycle()
     val customTrackItems by vm.customTrackItems.collectAsStateWithLifecycle()
     val pdfLibrary by vm.pdfLibrary.collectAsStateWithLifecycle()
     val omrTests by vm.omrTests.collectAsStateWithLifecycle()
     val publishedOmrTests by vm.publishedOmrTests.collectAsStateWithLifecycle()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
 
     val pendingLecture by vm.pendingLectureForSelector.collectAsStateWithLifecycle()
     val activeLecture by vm.activeLecture.collectAsStateWithLifecycle()
@@ -208,17 +264,24 @@ private fun SuperEduApp(
     val activeExam = remember(selectedExamId) {
         EXAM_CATALOG.find { it.id == selectedExamId } ?: EXAM_CATALOG.first()
     }
+    val activeExams = remember(selectedExamIds) {
+        EXAM_CATALOG.filter { it.id in selectedExamIds }.ifEmpty { listOf(activeExam) }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when {
             showAdminPanel -> {
                 AdminPanelScreen(
                     users = allUsers,
+                    cloudUsers = cloudUsers,
                     batches = batches,
                     lectures = lectures,
                     omrTests = omrTests,
                     currentAffairs = currentAffairs,
                     questions = questions,
+                    notifications = notifications,
+                    cloudChatMessages = cloudChatMessages,
+                    localChatMessages = chatMessages,
                     pdfCount = pdfLibrary.size,
                     backupJson = backupJson,
                     onBack = { vm.setShowAdminPanel(false) },
@@ -232,6 +295,10 @@ private fun SuperEduApp(
                     onDeleteAffair = vm::adminDeleteCurrentAffair,
                     onSaveQuestion = vm::adminSaveQuestion,
                     onDeleteQuestion = vm::adminDeleteQuestion,
+                    onSendBroadcast = vm::adminSendBroadcast,
+                    onDeleteNotification = vm::adminDeleteNotification,
+                    onDeleteCloudChat = vm::adminDeleteCloudChat,
+                    onDeleteLocalChat = vm::adminDeleteLocalChat,
                     onDeleteUser = vm::adminDeleteUser,
                     onRefreshBackup = vm::refreshBackupPreview,
                     onGetExportJson = vm::getExportJson,
@@ -275,99 +342,234 @@ private fun SuperEduApp(
                 ) { screen ->
                     when (screen) {
                         AppScreen.EXAM_CHOICE -> ExamChoiceScreen(
-                            initialSelectedId = selectedExamId,
-                            onContinue = vm::confirmExamSelection
+                            initialSelectedIds = selectedExamIds,
+                            onContinueMulti = vm::confirmExamSelection
                         )
                         AppScreen.MAIN -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                            ) {
-                                AnimatedContent(
-                                    targetState = selectedTab,
-                                    transitionSpec = {
-                                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-                                    },
-                                    label = "tabTransition"
-                                ) { tab ->
-                                    when (tab) {
-                                        MainTab.HOME -> HomeDashboardScreen(
-                                            userName = studentName,
-                                            userPhotoUrl = vm.userPhotoUrl,
-                                            cloudSyncLabel = cloudSyncLabel,
-                                            activeExam = activeExam,
-                                            stats = stats,
-                                            themeMode = themeMode,
-                                            liveLecture = lectures.firstOrNull { it.isLive } ?: lectures.firstOrNull(),
-                                            currentAffairs = currentAffairs,
-                                            onSwitchExam = vm::openExamChoice,
-                                            onCycleTheme = vm::cycleThemeMode,
-                                            onOpenNotifications = { vm.setShowNotifications(true) },
-                                            onOpenVault = { vm.setShowSavedVault(true) },
-                                            onOpenAdmin = { vm.setShowAdminPanel(true) },
-                                            onLogout = onSignOut,
-                                            onJoinLiveClass = vm::requestPlayLecture,
-                                            onOpenMainsDialog = { vm.setShowMainsDialog(true) },
-                                            onToggleAffairBookmark = vm::toggleAffairBookmark,
-                                            onNavigateTab = vm::selectTab,
-                                            onNavigateTool = vm::openTool,
-                                            onOpenOmr = vm::openOmrShortcut
-                                        )
-                                        MainTab.BATCHES -> BatchesScreen(
-                                            batches = batches,
-                                            lectures = lectures,
-                                            onSelectLecture = vm::requestPlayLecture
-                                        )
-                                        MainTab.TOOLS -> ToolsHubScreen(
-                                            destination = toolDestination,
-                                            vocabCards = vocabCards,
-                                            questions = questions,
-                                            customTrackItems = customTrackItems,
-                                            aiQuizState = aiQuizState,
-                                            onNavigate = vm::openTool,
-                                            onToggleVocabMastered = vm::toggleVocabMastered,
-                                            onToggleTrackItem = vm::toggleTrackItem,
-                                            onRewardXp = vm::rewardXp,
-                                            onTriggerConfetti = vm::triggerConfetti,
-                                            onGenerateAiTest = vm::generateAiTest,
-                                            onSaveAiQuestions = vm::saveAiQuestionsToBank,
-                                            onLaunchAiTest = vm::launchQuizWithQuestions
-                                        )
-                                        MainTab.LIBRARY -> LibraryScreen(
-                                            pdfs = pdfLibrary,
-                                            onDownloadPdf = vm::markPdfDownloaded
-                                        )
-                                        MainTab.TESTS -> TestsOmrScreen(
-                                            allQuestions = questions,
-                                            overrideQuestions = omrOverride,
-                                            autoOpenOmr = launchOmrNow,
-                                            onConsumeAutoOmr = vm::consumeOmrShortcut,
-                                            onClearOverride = vm::clearOmrOverride,
-                                            onToggleBookmark = vm::toggleQuestionBookmark,
-                                            onMarkMistake = vm::markQuestionMistake,
-                                            onRewardXp = vm::rewardXp,
-                                            onTriggerConfetti = vm::triggerConfetti,
-                                            onOpenPinkOmr = { vm.setShowPinkOmrPage(true) }
-                                        )
+                            ModalNavigationDrawer(
+                                drawerState = drawerState,
+                                drawerContent = {
+                                    ModalDrawerSheet(
+                                        modifier = Modifier.widthIn(max = 310.dp),
+                                        drawerContainerColor = MaterialTheme.colorScheme.surface
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            // Student Profile Header Card
+                                            Surface(
+                                                shape = RoundedCornerShape(20.dp),
+                                                color = Color.Transparent,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF6D28D9))))
+                                                        .padding(16.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    AsyncImage(
+                                                        model = vm.userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
+                                                        contentDescription = "Student Avatar",
+                                                        error = painterResource(R.drawable.img_student_avatar),
+                                                        placeholder = painterResource(R.drawable.img_student_avatar),
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(58.dp)
+                                                            .clip(CircleShape)
+                                                            .border(2.dp, SaffronGold, CircleShape)
+                                                    )
+                                                    Text(studentName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.White)
+                                                    if (!vm.authEmail.isNullOrBlank()) {
+                                                        Text(vm.authEmail, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f))
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        activeExams.take(3).forEach { e ->
+                                                            Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
+                                                                Text(e.shortBadge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(4.dp))
+
+                                            NavigationDrawerItem(
+                                                label = { Text("Home Dashboard") },
+                                                icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                                                selected = selectedTab == MainTab.HOME,
+                                                onClick = { vm.selectTab(MainTab.HOME); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Free Batches & Classes") },
+                                                icon = { Icon(Icons.Filled.PlayCircleFilled, contentDescription = null, tint = EmeraldNeon) },
+                                                selected = selectedTab == MainTab.BATCHES,
+                                                onClick = { vm.selectTab(MainTab.BATCHES); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Pink OMR Studio (Live)") },
+                                                icon = { Icon(Icons.Filled.GridOn, contentDescription = null, tint = Color(0xFFEC4899)) },
+                                                selected = false,
+                                                onClick = { vm.openOmrShortcut(); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Smart Tools & 1v1 Battle") },
+                                                icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = ElectricCyan) },
+                                                selected = selectedTab == MainTab.TOOLS,
+                                                onClick = { vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("E-Library & Saved Vault") },
+                                                icon = { Icon(Icons.Filled.Bookmarks, contentDescription = null) },
+                                                selected = false,
+                                                onClick = { vm.setShowSavedVault(true); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Notifications (${notifications.size})") },
+                                                icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                                                selected = false,
+                                                onClick = { vm.setShowNotifications(true); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Switch Streams (${activeExams.size})") },
+                                                icon = { Icon(Icons.Filled.Tune, contentDescription = null) },
+                                                selected = false,
+                                                onClick = { vm.openExamChoice(); drawerScope.launch { drawerState.close() } }
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Theme: ${themeMode.label}") },
+                                                icon = { Icon(Icons.Filled.Brightness6, contentDescription = null, tint = SaffronGold) },
+                                                selected = false,
+                                                onClick = { vm.cycleThemeMode() }
+                                            )
+
+                                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                                            // Admin CMS Panel Entry (PIN: 1234)
+                                            NavigationDrawerItem(
+                                                label = { Text("Admin CMS Panel (PIN)", fontWeight = FontWeight.Bold, color = SaffronGold) },
+                                                icon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = SaffronGold) },
+                                                selected = false,
+                                                onClick = { vm.setShowAdminPanel(true); drawerScope.launch { drawerState.close() } },
+                                                modifier = Modifier.testTag("drawer_admin_btn")
+                                            )
+
+                                            Spacer(modifier = Modifier.weight(1f))
+
+                                            NavigationDrawerItem(
+                                                label = { Text("Sign Out", color = RoseAlert, fontWeight = FontWeight.SemiBold) },
+                                                icon = { Icon(Icons.Filled.Logout, contentDescription = null, tint = RoseAlert) },
+                                                selected = false,
+                                                onClick = { drawerScope.launch { drawerState.close() }; onSignOut() },
+                                                modifier = Modifier.testTag("drawer_logout_btn")
+                                            )
+                                        }
                                     }
                                 }
-
-                                Column(
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .navigationBarsPadding(),
-                                    horizontalAlignment = Alignment.End
+                                        .fillMaxSize()
+                                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                                 ) {
-                                    FloatingDoubtFab(
-                                        onClick = { vm.setShowDoubtSheet(true) },
-                                        modifier = Modifier.padding(end = 16.dp, bottom = 4.dp)
-                                    )
-                                    FloatingPillBottomNav(
-                                        selectedTab = selectedTab,
-                                        onSelectTab = vm::selectTab
-                                    )
+                                    AnimatedContent(
+                                        targetState = selectedTab,
+                                        transitionSpec = {
+                                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                                        },
+                                        label = "tabTransition"
+                                    ) { tab ->
+                                        when (tab) {
+                                            MainTab.HOME -> HomeDashboardScreen(
+                                                userName = studentName,
+                                                userPhotoUrl = vm.userPhotoUrl,
+                                                cloudSyncLabel = cloudSyncLabel,
+                                                activeExam = activeExam,
+                                                selectedExams = activeExams,
+                                                notificationCount = notifications.size,
+                                                stats = stats,
+                                                themeMode = themeMode,
+                                                liveLecture = lectures.firstOrNull { it.isLive } ?: lectures.firstOrNull(),
+                                                currentAffairs = currentAffairs,
+                                                onOpenDrawer = { drawerScope.launch { drawerState.open() } },
+                                                onSwitchExam = vm::openExamChoice,
+                                                onCycleTheme = vm::cycleThemeMode,
+                                                onOpenNotifications = { vm.setShowNotifications(true) },
+                                                onOpenVault = { vm.setShowSavedVault(true) },
+                                                onOpenAdmin = { vm.setShowAdminPanel(true) },
+                                                onLogout = onSignOut,
+                                                onJoinLiveClass = vm::requestPlayLecture,
+                                                onOpenMainsDialog = { vm.setShowMainsDialog(true) },
+                                                onToggleAffairBookmark = vm::toggleAffairBookmark,
+                                                onNavigateTab = vm::selectTab,
+                                                onNavigateTool = vm::openTool,
+                                                onOpenOmr = vm::openOmrShortcut
+                                            )
+                                            MainTab.BATCHES -> BatchesScreen(
+                                                batches = batches,
+                                                lectures = lectures,
+                                                onSelectLecture = vm::requestPlayLecture,
+                                                onToggleEnroll = vm::toggleBatchEnrollment
+                                            )
+                                            MainTab.TOOLS -> ToolsHubScreen(
+                                                destination = toolDestination,
+                                                vocabCards = vocabCards,
+                                                questions = questions,
+                                                customTrackItems = customTrackItems,
+                                                aiQuizState = aiQuizState,
+                                                activeExamTitle = activeExam.title,
+                                                onCheckLiveOpponent = vm::checkLiveOpponent,
+                                                onCancelWaitingMatch = vm::cancelWaitingMatch,
+                                                onNavigate = vm::openTool,
+                                                onToggleVocabMastered = vm::toggleVocabMastered,
+                                                onToggleTrackItem = vm::toggleTrackItem,
+                                                onRewardXp = vm::rewardXp,
+                                                onTriggerConfetti = vm::triggerConfetti,
+                                                onGenerateAiTest = vm::generateAiTest,
+                                                onSaveAiQuestions = vm::saveAiQuestionsToBank,
+                                                onLaunchAiTest = vm::launchQuizWithQuestions
+                                            )
+                                            MainTab.LIBRARY -> LibraryScreen(
+                                                pdfs = pdfLibrary,
+                                                onDownloadPdf = vm::markPdfDownloaded
+                                            )
+                                            MainTab.TESTS -> TestsOmrScreen(
+                                                allQuestions = questions,
+                                                overrideQuestions = omrOverride,
+                                                autoOpenOmr = launchOmrNow,
+                                                onConsumeAutoOmr = vm::consumeOmrShortcut,
+                                                onClearOverride = vm::clearOmrOverride,
+                                                onToggleBookmark = vm::toggleQuestionBookmark,
+                                                onMarkMistake = vm::markQuestionMistake,
+                                                onRewardXp = vm::rewardXp,
+                                                onTriggerConfetti = vm::triggerConfetti,
+                                                onOpenPinkOmr = { vm.setShowPinkOmrPage(true) }
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .navigationBarsPadding(),
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        FloatingDoubtFab(
+                                            onClick = { vm.setShowDoubtSheet(true) },
+                                            modifier = Modifier.padding(end = 16.dp, bottom = 4.dp)
+                                        )
+                                        FloatingPillBottomNav(
+                                            selectedTab = selectedTab,
+                                            onSelectTab = vm::selectTab
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -410,7 +612,10 @@ private fun SuperEduApp(
         }
 
         if (showNotifications) {
-            NotificationsSheet(onDismiss = { vm.setShowNotifications(false) })
+            NotificationsSheet(
+                notifications = notifications,
+                onDismiss = { vm.setShowNotifications(false) }
+            )
         }
 
         StatusToastBanner(

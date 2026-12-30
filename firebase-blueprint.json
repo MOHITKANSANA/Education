@@ -148,6 +148,21 @@
     "/cms_omr_tests/{testId}": {
       "schema": { "$ref": "#/entities/CmsOmrTest" },
       "description": "Shared Online OMR tests with Answer Keys; published readable by signed-in students, writes admin-only."
+    },
+    "/cms_notifications/{notifId}": {
+      "description": "Admin broadcast notifications delivered as real Android system notifications to signed-in students."
+    },
+    "/cms_affairs/{affairId}": {
+      "description": "Daily Current Affairs with image URL or compact gallery Base64 image; published readable by students, writes admin-only."
+    },
+    "/cms_questions/{questionId}": {
+      "description": "Shared MCQ question bank with optional image; published readable by students, writes admin-only."
+    },
+    "/cms_chat_messages/{msgId}": {
+      "description": "Student classroom chat messages visible and moderatable in the Admin Panel."
+    },
+    "/live_matches/{matchId}": {
+      "description": "Real-time 1v1 quiz battle matchmaking rooms."
     }
   }
 }

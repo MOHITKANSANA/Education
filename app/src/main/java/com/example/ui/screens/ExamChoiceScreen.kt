@@ -37,11 +37,21 @@ import com.example.viewmodel.ExamOption
 
 @Composable
 fun ExamChoiceScreen(
-    initialSelectedId: String,
-    onContinue: (String) -> Unit
+    initialSelectedIds: List<String>,
+    onContinueMulti: (List<String>) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf(initialSelectedId.ifBlank { "ras" }) }
+    var selectedIds by remember(initialSelectedIds) {
+        mutableStateOf(initialSelectedIds.filter { id -> EXAM_CATALOG.any { it.id == id } }.ifEmpty { listOf("ras") }.toSet())
+    }
+
+    fun toggleExam(id: String) {
+        selectedIds = if (id in selectedIds) {
+            if (selectedIds.size > 1) selectedIds - id else selectedIds
+        } else {
+            selectedIds + id
+        }
+    }
 
     val goldGlow = rememberInfiniteTransition(label = "goldBorder")
     val borderAlpha by goldGlow.animateFloat(
@@ -86,10 +96,11 @@ fun ExamChoiceScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Choose Your Target Exam • आप इसे कभी भी Settings से बदल सकते हैं",
+                        text = "Choose 1 or MORE Target Exams • Selected: ${selectedIds.size}",
                         fontFamily = DevanagariFontFamily,
                         fontSize = 13.sp,
-                        color = ext.subtleText
+                        color = ElectricCyan,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -114,7 +125,7 @@ fun ExamChoiceScreen(
 
             if (featuredExam != null) {
                 item {
-                    val isSelected = selectedId == featuredExam.id
+                    val isSelected = featuredExam.id in selectedIds
                     val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_rajasthan) else null
                     Box(
                         modifier = Modifier
@@ -131,7 +142,7 @@ fun ExamChoiceScreen(
                                 ),
                                 shape = RoundedCornerShape(24.dp)
                             )
-                            .bounceClick { selectedId = featuredExam.id }
+                            .bounceClick { toggleExam(featuredExam.id) }
                             .testTag("exam_card_ras")
                     ) {
                         AsyncImage(
@@ -215,8 +226,8 @@ fun ExamChoiceScreen(
                     chunked[rowIndex].forEach { exam ->
                         ExamGridCard(
                             exam = exam,
-                            isSelected = selectedId == exam.id,
-                            onClick = { selectedId = exam.id },
+                            isSelected = exam.id in selectedIds,
+                            onClick = { toggleExam(exam.id) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -238,7 +249,7 @@ fun ExamChoiceScreen(
                 )
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            val btnBrush = if (selectedId == "ras") {
+            val btnBrush = if ("ras" in selectedIds) {
                 Brush.horizontalGradient(listOf(SaffronGold, AmberFire))
             } else {
                 Brush.horizontalGradient(listOf(RoyalBlue, CyberViolet))
@@ -249,7 +260,7 @@ fun ExamChoiceScreen(
                     .height(56.dp)
                     .clip(RoundedCornerShape(28.dp))
                     .background(btnBrush)
-                    .bounceClick { onContinue(selectedId) }
+                    .bounceClick { onContinueMulti(selectedIds.toList()) }
                     .testTag("exam_continue_button"),
                 contentAlignment = Alignment.Center
             ) {
@@ -257,9 +268,13 @@ fun ExamChoiceScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val chosenTitle = EXAM_CATALOG.find { it.id == selectedId }?.shortBadge ?: "RAS"
+                    val summary = if (selectedIds.size == 1) {
+                        EXAM_CATALOG.find { it.id == selectedIds.first() }?.shortBadge ?: "RAS"
+                    } else {
+                        "${selectedIds.size} Streams Selected"
+                    }
                     Text(
-                        text = "Continue with $chosenTitle",
+                        text = "Continue ($summary)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
