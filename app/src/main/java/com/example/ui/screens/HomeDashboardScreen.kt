@@ -84,7 +84,9 @@ fun HomeDashboardScreen(
     onToggleAffairBookmark: (CurrentAffairEntity) -> Unit,
     onNavigateTab: (MainTab) -> Unit,
     onNavigateTool: (ToolDestination) -> Unit,
-    onOpenOmr: () -> Unit
+    onOpenOmr: () -> Unit,
+    onOpenCurrentAffairs: () -> Unit = {},
+    onOpenFlowcharts: () -> Unit = {}
 ) {
     val ext = LocalSuperEduColors.current
     val previewAvatar = if (LocalInspectionMode.current) painterResource(R.drawable.img_student_avatar) else null
@@ -93,7 +95,7 @@ fun HomeDashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 148.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Sticky-feeling Glass Top Header
@@ -362,16 +364,16 @@ fun HomeDashboardScreen(
         // 2-Column Bento Grid
         item {
             val tiles = listOf(
-                BentoTile("My Batches & Khazana", "Live • Recorded • Archive", Icons.Filled.PlayCircleFilled, RoyalBlue, DeepIndigo) { onNavigateTab(MainTab.BATCHES) },
+                BentoTile("My Courses", "Enroll Once • Study Forever", Icons.Filled.PlayCircleFilled, RoyalBlue, DeepIndigo) { onNavigateTab(MainTab.BATCHES) },
+                BentoTile("Test Series", "Live Mocks • Instant Rank", Icons.Filled.Quiz, Color(0xFF7C3AED), Color(0xFFEC4899)) { onNavigateTab(MainTab.TESTS) },
+                BentoTile("Daily Current Affairs", "Rajasthan • National • Saved", Icons.Filled.Newspaper, Color(0xFF0284C7), Color(0xFF0D9488)) { onOpenCurrentAffairs() },
                 BentoTile("Digital E-Library", "PDFs • Audio • Mind Maps", Icons.Filled.MenuBook, EmeraldNeon, TealGlow) { onNavigateTab(MainTab.LIBRARY) },
-                BentoTile("AI Test Generator", "Gemini Smart MCQs", Icons.Filled.AutoAwesome, CyberViolet, MagentaPulse) { onNavigateTool(ToolDestination.AI_TEST_GEN) },
-                BentoTile("Speed Maths Workout", "+, −, ×, x², x³, √", Icons.Filled.Bolt, SaffronGold, AmberFire) { onNavigateTool(ToolDestination.SPEED_MATHS) },
-                BentoTile("PYQ Vocab Booster", "Flip + Audio Speak", Icons.Filled.RecordVoiceOver, ElectricCyan, RoyalBlue) { onNavigateTool(ToolDestination.VOCAB) },
-                BentoTile("Challenger Drill (1v1)", "Live Quiz Battle", Icons.Filled.SportsEsports, GradientRose, CyberViolet) { onNavigateTool(ToolDestination.CHALLENGER) },
-                BentoTile("Rank Calculator", "Score • Cut-off • Graph", Icons.Filled.BarChart, RoyalBlueLight, RoyalBlue) { onNavigateTool(ToolDestination.RANK_CALC) },
-                BentoTile("Custom Course Builder", "Pick Chapters & Teachers", Icons.Filled.Extension, TealGlow, EmeraldDark) { onNavigateTool(ToolDestination.COURSE_BUILDER) },
-                BentoTile("OMR Practice Simulator", "Ink-pen Bubble Sheet", Icons.Filled.GridOn, AmberFire, GradientOrangeRed) { onOpenOmr() },
-                BentoTile("Red-Pen Mains AI", "Upload Copy • Get Marks", Icons.Filled.EditNote, Color(0xFFDC2626), Color(0xFF9D174D)) { onOpenMainsEval() }
+                BentoTile("AI Copy Checker", "Red-Pen Mains Marks", Icons.Filled.EditNote, Color(0xFFDC2626), Color(0xFF9D174D)) { onOpenMainsEval() },
+                BentoTile("AI Trick Maker", "Hindi Memory Tricks", Icons.Filled.Psychology, CyberViolet, MagentaPulse) { onNavigateTool(ToolDestination.TRICK_MAKER) },
+                BentoTile("156 Flowcharts", "Visual Short Notes", Icons.Filled.AccountTree, SaffronGold, AmberFire) { onOpenFlowcharts() },
+                BentoTile("Pink OMR Studio", "Ink-pen Bubble Sheet", Icons.Filled.GridOn, AmberFire, GradientOrangeRed) { onOpenOmr() },
+                BentoTile("AI Test Generator", "Gemini Smart MCQs", Icons.Filled.AutoAwesome, RoyalBlueLight, CyberViolet) { onNavigateTool(ToolDestination.AI_TEST_GEN) },
+                BentoTile("Speed Maths & Drills", "+, −, ×, Vocab, 1v1", Icons.Filled.Bolt, TealGlow, EmeraldDark) { onNavigateTool(ToolDestination.SPEED_MATHS) }
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 tiles.chunked(2).forEach { pair ->
@@ -384,100 +386,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Dynamic Gemini Rajasthan Flowchart & Pie Chart Visual Studio
-        item {
-            RajasthanVisualStudioCard(
-                insight = rajVisualInsight,
-                isLoading = rajVisualLoading,
-                errorMessage = rajVisualError,
-                onSelectTopic = onSelectRajTopic,
-                onRefresh = onRefreshRajVisual
-            )
-        }
-
-        // Daily Current Affairs Feed
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Daily Current Affairs",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                TextButton(onClick = onOpenVault) {
-                    Text("Saved Vault", color = SaffronGold)
-                }
-            }
-        }
-
-        items(currentAffairs.size) { index ->
-            val affair = currentAffairs[index]
-            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (affair.imageUrl.isNotBlank()) {
-                        SmartImage(
-                            model = affair.imageUrl,
-                            contentDescription = affair.headline,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (affair.category == "Rajasthan") SaffronGold.copy(alpha = 0.22f) else RoyalBlue.copy(alpha = 0.22f)
-                            ) {
-                                Text(
-                                    affair.category,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (affair.category == "Rajasthan") SaffronGold else RoyalBlueLight,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.16f)) {
-                                Text(affair.tag, style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                            }
-                        }
-                        IconButton(onClick = { onToggleAffairBookmark(affair) }) {
-                            Icon(
-                                imageVector = if (affair.isBookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Bookmark Current Affair",
-                                tint = if (affair.isBookmarked) RoseAlert else ext.subtleText,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = affair.headline,
-                        fontFamily = DevanagariFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = affair.summary,
-                        fontFamily = DevanagariFontFamily,
-                        fontSize = 13.sp,
-                        color = ext.subtleText
-                    )
-                    Text(
-                        text = affair.date,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ElectricCyan
-                    )
-                }
-            }
-        }
+        // Flowchart & Daily Current Affairs live cleanly on their dedicated Sidebar screens!
     }
 }
 

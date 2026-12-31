@@ -497,6 +497,8 @@ class FirestoreSyncRepository(
         durationSec: Int,
         live: Boolean,
         published: Boolean = true,
+        batchCloudId: String = "",
+        contentType: String = "VIDEO_PDF",
     ): Result<String> {
         var docPath = "cms_lectures"
         return try {
@@ -514,12 +516,16 @@ class FirestoreSyncRepository(
             val safePdfUrl = pdfUrl.trim().take(1200)
             val safeSpeed = defaultSpeed.toDouble().coerceIn(0.5, 4.0)
             val safeDuration = durationSec.toLong().coerceIn(0L, 86_400L)
+            val safeType = contentType.takeIf { it in setOf("VIDEO", "VIDEO_PDF", "PDF") } ?: "VIDEO_PDF"
+            val safeBatchCloudId = batchCloudId.trim().take(128)
 
             if (!exists) {
                 docRef.set(
                     mapOf(
                         "ownerUid" to uid,
-                        "batchId" to batchId.coerceIn(0L, 100_000L),
+                        "batchId" to batchId.coerceIn(0L, 1_000_000_000L),
+                        "batchCloudId" to safeBatchCloudId,
+                        "contentType" to safeType,
                         "chapterName" to safeChapter,
                         "title" to safeTitle,
                         "teacherName" to safeTeacher,
@@ -538,7 +544,9 @@ class FirestoreSyncRepository(
             } else {
                 docRef.update(
                     mapOf(
-                        "batchId" to batchId.coerceIn(0L, 100_000L),
+                        "batchId" to batchId.coerceIn(0L, 1_000_000_000L),
+                        "batchCloudId" to safeBatchCloudId,
+                        "contentType" to safeType,
                         "chapterName" to safeChapter,
                         "title" to safeTitle,
                         "teacherName" to safeTeacher,
@@ -1248,6 +1256,496 @@ class FirestoreSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- Shared CMS Courses / Batches ---
+
+    fun observePublishedBatches(): Flow<List<CloudBatch>> =
+        db.collection("cms_batches")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudBatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                if (fe != null) handleFirestoreError(fe, OperationType.LIST, "cms_batches")
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsBatch(
+        cloudId: String,
+        title: String,
+        targetExam: String,
+        teacherName: String,
+        description: String,
+        bannerColorHex: String,
+        bannerSecondaryHex: String,
+        imageUrl: String,
+        khazana: Boolean,
+        published: Boolean = true,
+    ): Result<String> {
+        var docPath = "cms_batches"
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_batches")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            docPath = ref.path
+            val exists = cloudId.isNotBlank() && runCatching { ref.get().await().exists() }.getOrDefault(false)
+            val safeImage = imageUrl.trim().take(650_000)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "title" to title.trim().take(200).ifBlank { "New Course" },
+                        "targetExam" to targetExam.trim().take(100).ifBlank { "RPSC RAS" },
+                        "teacherName" to teacherName.trim().take(120).ifBlank { "Expert Faculty" },
+                        "description" to description.trim().take(2000),
+                        "bannerColorHex" to bannerColorHex.trim().take(16).ifBlank { "#6C3DF5" },
+                        "bannerSecondaryHex" to bannerSecondaryHex.trim().take(16).ifBlank { "#1D1142" },
+                        "imageUrl" to safeImage,
+                        "khazana" to khazana,
+                        "published" to published,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "title" to title.trim().take(200).ifBlank { "New Course" },
+                        "targetExam" to targetExam.trim().take(100).ifBlank { "RPSC RAS" },
+                        "teacherName" to teacherName.trim().take(120).ifBlank { "Expert Faculty" },
+                        "description" to description.trim().take(2000),
+                        "bannerColorHex" to bannerColorHex.trim().take(16).ifBlank { "#6C3DF5" },
+                        "bannerSecondaryHex" to bannerSecondaryHex.trim().take(16).ifBlank { "#1D1142" },
+                        "imageUrl" to safeImage,
+                        "khazana" to khazana,
+                        "published" to published,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsBatch(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            db.collection("cms_batches").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "cms_batches/$cloudId")
+            Result.failure(e)
+        }
+    }
+
+    // --- Course Enrollments (No self-unenroll; Admin can block/unblock) ---
+
+    fun observeMyEnrollments(userId: String): Flow<List<CloudEnrollment>> =
+        db.collection("cms_enrollments")
+            .whereEqualTo("studentUid", userId)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudEnrollment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    fun observeAllEnrollmentsForAdmin(): Flow<List<CloudEnrollment>> =
+        db.collection("cms_enrollments")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudEnrollment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.enrolledAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                if (fe != null) handleFirestoreError(fe, OperationType.LIST, "cms_enrollments")
+                emit(emptyList())
+            }
+
+    suspend fun createCmsEnrollment(
+        forcedDocId: String,
+        studentName: String,
+        studentEmail: String,
+        batchCloudId: String,
+        batchTitle: String,
+    ): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val safeDocId = forcedDocId.ifBlank { "${uid}_${batchCloudId}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120) }
+            val ref = db.collection("cms_enrollments").document(safeDocId)
+            val snap = runCatching { ref.get().await() }.getOrNull()
+            if (snap == null || !snap.exists()) {
+                ref.set(
+                    mapOf(
+                        "studentUid" to uid,
+                        "studentName" to studentName.trim().take(120).ifBlank { "Student" },
+                        "studentEmail" to studentEmail.trim().take(200),
+                        "batchCloudId" to batchCloudId.trim().take(128),
+                        "batchTitle" to batchTitle.trim().take(200).ifBlank { "Course" },
+                        "blocked" to false,
+                        "enrolledAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "cms_enrollments")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetEnrollmentBlocked(cloudId: String, blocked: Boolean): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            db.collection("cms_enrollments").document(cloudId).update(
+                mapOf(
+                    "blocked" to blocked,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "cms_enrollments/$cloudId")
+            Result.failure(e)
+        }
+    }
+
+    // --- Course-Scoped Doubts ---
+
+    fun observeAllCourseDoubts(): Flow<List<CloudCourseDoubt>> =
+        db.collection("cms_course_doubts")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudCourseDoubt::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    suspend fun sendCmsCourseDoubt(
+        forcedDocId: String,
+        batchCloudId: String,
+        senderName: String,
+        isTeacher: Boolean,
+        message: String,
+        timestampLabel: String,
+    ): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_course_doubts")
+            val ref = if (forcedDocId.isNotBlank()) col.document(forcedDocId) else col.document()
+            ref.set(
+                mapOf(
+                    "batchCloudId" to batchCloudId.trim().take(128),
+                    "senderUid" to uid,
+                    "senderName" to senderName.trim().take(120).ifBlank { "Student" },
+                    "teacher" to isTeacher,
+                    "message" to message.trim().take(1500),
+                    "timestampLabel" to timestampLabel.trim().take(30),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "cms_course_doubts")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsCourseDoubt(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            db.collection("cms_course_doubts").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "cms_course_doubts/$cloudId")
+            Result.failure(e)
+        }
+    }
+
+    // --- Admin Test Series, Series Tests & Questions (supports JSON bulk import) ---
+
+    fun observePublishedTestSeries(): Flow<List<CloudTestSeries>> =
+        db.collection("cms_test_series")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudTestSeries::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.orderIndex }
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsTestSeries(
+        cloudId: String,
+        title: String,
+        examTag: String,
+        description: String,
+        imageUrl: String,
+        linkedBatchCloudId: String,
+        orderIndex: Int,
+        published: Boolean = true,
+    ): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_test_series")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            val exists = cloudId.isNotBlank() && runCatching { ref.get().await().exists() }.getOrDefault(false)
+            val safeImage = imageUrl.trim().take(650_000)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "title" to title.trim().take(200).ifBlank { "Test Series" },
+                        "examTag" to examTag.trim().take(80).ifBlank { "RPSC RAS" },
+                        "description" to description.trim().take(1500),
+                        "imageUrl" to safeImage,
+                        "linkedBatchCloudId" to linkedBatchCloudId.trim().take(128),
+                        "orderIndex" to orderIndex.coerceIn(0, 5000).toLong(),
+                        "published" to published,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "title" to title.trim().take(200).ifBlank { "Test Series" },
+                        "examTag" to examTag.trim().take(80).ifBlank { "RPSC RAS" },
+                        "description" to description.trim().take(1500),
+                        "imageUrl" to safeImage,
+                        "linkedBatchCloudId" to linkedBatchCloudId.trim().take(128),
+                        "orderIndex" to orderIndex.coerceIn(0, 5000).toLong(),
+                        "published" to published,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "cms_test_series")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsTestSeries(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            db.collection("cms_test_series").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "cms_test_series/$cloudId")
+            Result.failure(e)
+        }
+    }
+
+    fun observePublishedSeriesTests(): Flow<List<CloudSeriesTest>> =
+        db.collection("cms_series_tests")
+            .whereEqualTo("published", true)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudSeriesTest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsSeriesTest(
+        cloudId: String,
+        seriesCloudId: String,
+        linkedBatchCloudId: String,
+        title: String,
+        durationMin: Int,
+        marksPerCorrect: Float,
+        negativeMarks: Float,
+        published: Boolean = true,
+    ): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_series_tests")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            val exists = cloudId.isNotBlank() && runCatching { ref.get().await().exists() }.getOrDefault(false)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "seriesCloudId" to seriesCloudId.trim().take(128),
+                        "linkedBatchCloudId" to linkedBatchCloudId.trim().take(128),
+                        "title" to title.trim().take(200).ifBlank { "Mock Test" },
+                        "durationMin" to durationMin.coerceIn(1, 600).toLong(),
+                        "marksPerCorrect" to marksPerCorrect.toDouble().coerceIn(0.25, 20.0),
+                        "negativeMarks" to negativeMarks.toDouble().coerceIn(0.0, 10.0),
+                        "published" to published,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "seriesCloudId" to seriesCloudId.trim().take(128),
+                        "linkedBatchCloudId" to linkedBatchCloudId.trim().take(128),
+                        "title" to title.trim().take(200).ifBlank { "Mock Test" },
+                        "durationMin" to durationMin.coerceIn(1, 600).toLong(),
+                        "marksPerCorrect" to marksPerCorrect.toDouble().coerceIn(0.25, 20.0),
+                        "negativeMarks" to negativeMarks.toDouble().coerceIn(0.0, 10.0),
+                        "published" to published,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "cms_series_tests")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsSeriesTest(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            db.collection("cms_series_tests").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "cms_series_tests/$cloudId")
+            Result.failure(e)
+        }
+    }
+
+    fun observeAllSeriesQuestions(): Flow<List<CloudSeriesQuestion>> =
+        db.collection("cms_series_questions")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(CloudSeriesQuestion::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.orderIndex }
+            }
+            .catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    suspend fun saveCmsSeriesQuestion(
+        cloudId: String,
+        testCloudId: String,
+        questionText: String,
+        optionA: String,
+        optionB: String,
+        optionC: String,
+        optionD: String,
+        correctIndex: Int,
+        explanation: String,
+        imageUrl: String,
+        orderIndex: Int,
+    ): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val col = db.collection("cms_series_questions")
+            val ref = if (cloudId.isNotBlank()) col.document(cloudId) else col.document()
+            val exists = cloudId.isNotBlank() && runCatching { ref.get().await().exists() }.getOrDefault(false)
+            val safeImage = imageUrl.trim().take(650_000)
+            if (!exists) {
+                ref.set(
+                    mapOf(
+                        "ownerUid" to uid,
+                        "testCloudId" to testCloudId.trim().take(128),
+                        "questionText" to questionText.trim().take(1500).ifBlank { "Question" },
+                        "optionA" to optionA.trim().take(500),
+                        "optionB" to optionB.trim().take(500),
+                        "optionC" to optionC.trim().take(500),
+                        "optionD" to optionD.trim().take(500),
+                        "correctIndex" to correctIndex.coerceIn(0, 3).toLong(),
+                        "explanation" to explanation.trim().take(2500),
+                        "imageUrl" to safeImage,
+                        "orderIndex" to orderIndex.coerceIn(0, 5000).toLong(),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "testCloudId" to testCloudId.trim().take(128),
+                        "questionText" to questionText.trim().take(1500).ifBlank { "Question" },
+                        "optionA" to optionA.trim().take(500),
+                        "optionB" to optionB.trim().take(500),
+                        "optionC" to optionC.trim().take(500),
+                        "optionD" to optionD.trim().take(500),
+                        "correctIndex" to correctIndex.coerceIn(0, 3).toLong(),
+                        "explanation" to explanation.trim().take(2500),
+                        "imageUrl" to safeImage,
+                        "orderIndex" to orderIndex.coerceIn(0, 5000).toLong(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "cms_series_questions")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCmsSeriesQuestion(cloudId: String): Result<Unit> {
+        if (cloudId.isBlank()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            db.collection("cms_series_questions").document(cloudId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "cms_series_questions/$cloudId")
             Result.failure(e)
         }
     }

@@ -105,7 +105,9 @@ service cloud.firestore {
 
     function isValidCmsLecture(data) {
       return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
-             data.batchId is int && data.batchId >= 0 && data.batchId <= 100000 &&
+             data.batchId is int && data.batchId >= 0 && data.batchId <= 1000000000 &&
+             (!('batchCloudId' in data) || (data.batchCloudId is string && data.batchCloudId.size() <= 128)) &&
+             (!('contentType' in data) || (data.contentType is string && data.contentType in ['VIDEO', 'VIDEO_PDF', 'PDF'])) &&
              data.chapterName is string && data.chapterName.size() >= 1 && data.chapterName.size() <= 150 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
              data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
@@ -117,6 +119,84 @@ service cloud.firestore {
              data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
              data.live is bool &&
              data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsBatch(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.targetExam is string && data.targetExam.size() >= 1 && data.targetExam.size() <= 100 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.bannerColorHex is string && data.bannerColorHex.size() <= 16 &&
+             data.bannerSecondaryHex is string && data.bannerSecondaryHex.size() <= 16 &&
+             data.imageUrl is string && data.imageUrl.size() <= 700000 &&
+             data.khazana is bool &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsEnrollment(data) {
+      return data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.studentEmail is string && data.studentEmail.size() <= 200 &&
+             data.batchCloudId is string && data.batchCloudId.size() >= 1 && data.batchCloudId.size() <= 128 &&
+             data.batchTitle is string && data.batchTitle.size() >= 1 && data.batchTitle.size() <= 200 &&
+             data.blocked is bool &&
+             isValidTimestamp(data.enrolledAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsCourseDoubt(data) {
+      return data.batchCloudId is string && data.batchCloudId.size() >= 1 && data.batchCloudId.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+             data.teacher is bool &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+             data.timestampLabel is string && data.timestampLabel.size() <= 30 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCmsTestSeries(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.examTag is string && data.examTag.size() >= 1 && data.examTag.size() <= 80 &&
+             data.description is string && data.description.size() <= 1500 &&
+             data.imageUrl is string && data.imageUrl.size() <= 700000 &&
+             data.linkedBatchCloudId is string && data.linkedBatchCloudId.size() <= 128 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 5000 &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsSeriesTest(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.seriesCloudId is string && data.seriesCloudId.size() <= 128 &&
+             data.linkedBatchCloudId is string && data.linkedBatchCloudId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.durationMin is int && data.durationMin >= 1 && data.durationMin <= 600 &&
+             data.marksPerCorrect is number && data.marksPerCorrect >= 0.25 && data.marksPerCorrect <= 20.0 &&
+             data.negativeMarks is number && data.negativeMarks >= 0.0 && data.negativeMarks <= 10.0 &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsSeriesQuestion(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.testCloudId is string && data.testCloudId.size() >= 1 && data.testCloudId.size() <= 128 &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 1500 &&
+             data.optionA is string && data.optionA.size() <= 500 &&
+             data.optionB is string && data.optionB.size() <= 500 &&
+             data.optionC is string && data.optionC.size() <= 500 &&
+             data.optionD is string && data.optionD.size() <= 500 &&
+             data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3 &&
+             data.explanation is string && data.explanation.size() <= 2500 &&
+             data.imageUrl is string && data.imageUrl.size() <= 700000 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 5000 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -245,7 +325,7 @@ service cloud.firestore {
                        isAdmin() &&
                        incoming().ownerUid == request.auth.uid &&
                        incoming().keys().hasAll(['ownerUid', 'batchId', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerUid', 'batchId', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'batchId', 'batchCloudId', 'contentType', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'createdAt', 'updatedAt']) &&
                        isValidCmsLecture(incoming());
 
       allow update: if isValidId(lectureId) &&
@@ -253,9 +333,137 @@ service cloud.firestore {
                        isValidCmsLecture(incoming()) &&
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['batchId', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['batchId', 'batchCloudId', 'contentType', 'chapterName', 'title', 'teacherName', 'videoUrl', 'youtubeId', 'pdfTitle', 'pdfUrl', 'defaultSpeed', 'durationSec', 'live', 'published', 'updatedAt']);
 
       allow delete: if isValidId(lectureId) && isAdmin();
+    }
+
+    // Shared CMS Courses / Batches (created exclusively by Admin)
+    match /cms_batches/{batchId} {
+      allow get: if isValidId(batchId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(batchId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'title', 'targetExam', 'teacherName', 'description', 'bannerColorHex', 'bannerSecondaryHex', 'imageUrl', 'khazana', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'title', 'targetExam', 'teacherName', 'description', 'bannerColorHex', 'bannerSecondaryHex', 'imageUrl', 'khazana', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsBatch(incoming());
+
+      allow update: if isValidId(batchId) &&
+                       isAdmin() &&
+                       isValidCmsBatch(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetExam', 'teacherName', 'description', 'bannerColorHex', 'bannerSecondaryHex', 'imageUrl', 'khazana', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(batchId) && isAdmin();
+    }
+
+    // Course Enrollments (student enrolls once, CANNOT self-unenroll; Admin sees all & blocks/unblocks)
+    match /cms_enrollments/{enrollId} {
+      allow get: if isValidId(enrollId) && isSignedIn() && (existing().studentUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().studentUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(enrollId) &&
+                       isSignedIn() &&
+                       incoming().studentUid == request.auth.uid &&
+                       incoming().blocked == false &&
+                       incoming().keys().hasAll(['studentUid', 'studentName', 'studentEmail', 'batchCloudId', 'batchTitle', 'blocked', 'enrolledAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['studentUid', 'studentName', 'studentEmail', 'batchCloudId', 'batchTitle', 'blocked', 'enrolledAt', 'updatedAt']) &&
+                       isValidCmsEnrollment(incoming());
+
+      allow update: if isValidId(enrollId) &&
+                       isAdmin() &&
+                       isValidCmsEnrollment(incoming()) &&
+                       incoming().studentUid == existing().studentUid &&
+                       incoming().batchCloudId == existing().batchCloudId &&
+                       incoming().enrolledAt == existing().enrolledAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'updatedAt']);
+
+      allow delete: if isValidId(enrollId) && isAdmin();
+    }
+
+    // Course-scoped Student <-> Teacher Doubts
+    match /cms_course_doubts/{doubtId} {
+      allow get: if isValidId(doubtId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(doubtId) &&
+                       isSignedIn() &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['batchCloudId', 'senderUid', 'senderName', 'teacher', 'message', 'timestampLabel', 'createdAt']) &&
+                       incoming().keys().hasOnly(['batchCloudId', 'senderUid', 'senderName', 'teacher', 'message', 'timestampLabel', 'createdAt']) &&
+                       isValidCmsCourseDoubt(incoming()) &&
+                       (incoming().teacher == false || isAdmin());
+
+      allow delete: if isValidId(doubtId) && isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
+    }
+
+    // Admin-managed Test Series (with compressed Base64 cover image)
+    match /cms_test_series/{seriesId} {
+      allow get: if isValidId(seriesId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(seriesId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'title', 'examTag', 'description', 'imageUrl', 'linkedBatchCloudId', 'orderIndex', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'title', 'examTag', 'description', 'imageUrl', 'linkedBatchCloudId', 'orderIndex', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsTestSeries(incoming());
+
+      allow update: if isValidId(seriesId) &&
+                       isAdmin() &&
+                       isValidCmsTestSeries(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'examTag', 'description', 'imageUrl', 'linkedBatchCloudId', 'orderIndex', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(seriesId) && isAdmin();
+    }
+
+    // Tests inside Test Series or linked directly to a Course
+    match /cms_series_tests/{testId} {
+      allow get: if isValidId(testId) && isSignedIn() && (existing().published == true || isAdmin());
+      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create: if isValidId(testId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'seriesCloudId', 'linkedBatchCloudId', 'title', 'durationMin', 'marksPerCorrect', 'negativeMarks', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'seriesCloudId', 'linkedBatchCloudId', 'title', 'durationMin', 'marksPerCorrect', 'negativeMarks', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsSeriesTest(incoming());
+
+      allow update: if isValidId(testId) &&
+                       isAdmin() &&
+                       isValidCmsSeriesTest(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['seriesCloudId', 'linkedBatchCloudId', 'title', 'durationMin', 'marksPerCorrect', 'negativeMarks', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(testId) && isAdmin();
+    }
+
+    // Questions inside a Series Test (supports bulk JSON import & manual editor)
+    match /cms_series_questions/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(questionId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'testCloudId', 'questionText', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanation', 'imageUrl', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'testCloudId', 'questionText', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanation', 'imageUrl', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                       isValidCmsSeriesQuestion(incoming());
+
+      allow update: if isValidId(questionId) &&
+                       isAdmin() &&
+                       isValidCmsSeriesQuestion(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['testCloudId', 'questionText', 'optionA', 'optionB', 'optionC', 'optionD', 'correctIndex', 'explanation', 'imageUrl', 'orderIndex', 'updatedAt']);
+
+      allow delete: if isValidId(questionId) && isAdmin();
     }
 
     // Shared Online OMR Tests

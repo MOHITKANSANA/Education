@@ -31,6 +31,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -90,14 +92,30 @@ fun AdminPanelScreen(
     onRefreshBackup: () -> Unit,
     onGetExportJson: suspend () -> String,
     onImportJson: (String) -> Unit,
-    onResetData: () -> Unit
+    onResetData: () -> Unit,
+    enrollments: List<CourseEnrollmentEntity> = emptyList(),
+    courseDoubts: List<CourseDoubtEntity> = emptyList(),
+    testSeriesList: List<TestSeriesEntity> = emptyList(),
+    seriesTestsList: List<SeriesTestEntity> = emptyList(),
+    seriesQuestionsList: List<SeriesQuestionEntity> = emptyList(),
+    onToggleBlockEnrollment: (CourseEnrollmentEntity, Boolean) -> Unit = { _, _ -> },
+    onReplyCourseDoubt: (String, String) -> Unit = { _, _ -> },
+    onSaveTestSeries: (TestSeriesEntity) -> Unit = {},
+    onDeleteTestSeries: (TestSeriesEntity) -> Unit = {},
+    onSaveSeriesTest: (SeriesTestEntity) -> Unit = {},
+    onDeleteSeriesTest: (SeriesTestEntity) -> Unit = {},
+    onSaveSeriesQuestion: (SeriesQuestionEntity) -> Unit = {},
+    onDeleteSeriesQuestion: (SeriesQuestionEntity) -> Unit = {},
+    onBulkImportQuestionsJson: (String, String, (String) -> Unit) -> Unit = { _, _, _ -> },
+    onSyncAll50Slides: () -> Unit = {}
 ) {
     BackHandler { onBack() }
 
     var unlocked by remember { mutableStateOf(false) }
-    var pinInput by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf(false) }
-    var activeTab by remember { mutableIntStateOf(0) } // 0=Overview, 1=Students, 2=Batches, 3=Lectures, 4=CA&MCQ, 5=Backup
+    var passwordInput by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var passwordError by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableIntStateOf(0) }
     val ext = LocalSuperEduColors.current
 
     Column(
@@ -117,11 +135,15 @@ fun AdminPanelScreen(
                 }
                 Column {
                     Text("SUPER RAS RAJASTHAN CMS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                    Text(if (unlocked) "Full CRUD Unlocked • Room + Cloud Sync" else "Protected • Admin PIN: 1234", style = MaterialTheme.typography.labelSmall, color = if (unlocked) EmeraldNeon else SaffronGold)
+                    Text(
+                        if (unlocked) "Full CRUD Unlocked • Room + Cloud Sync" else "Protected • Enter Admin Password",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (unlocked) EmeraldNeon else SaffronGold
+                    )
                 }
             }
             if (unlocked) {
-                IconButton(onClick = { unlocked = false; pinInput = "" }) {
+                IconButton(onClick = { unlocked = false; passwordInput = "" }) {
                     Icon(Icons.Filled.Lock, contentDescription = "Lock Admin Panel", tint = SaffronGold)
                 }
             }
@@ -134,62 +156,58 @@ fun AdminPanelScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Box(
-                    modifier = Modifier.size(72.dp).clip(CircleShape).background(Brush.linearGradient(listOf(SaffronGold, AmberFire))),
+                    modifier = Modifier.size(74.dp).clip(CircleShape).background(Brush.linearGradient(listOf(SaffronGold, AmberFire))),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
+                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                Text("Enter Admin PIN", style = MaterialTheme.typography.headlineMedium)
-                Text("Use PIN: 1234", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    repeat(4) { i ->
-                        Box(
-                            modifier = Modifier.size(20.dp).clip(CircleShape).background(
-                                if (i < pinInput.length) (if (pinError) RoseAlert else EmeraldNeon) else ext.glassBorder
+                Text("Admin CMS Login", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Enter your admin password to unlock", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                Spacer(modifier = Modifier.height(20.dp))
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = { passwordInput = it; passwordError = false },
+                    label = { Text("Admin Password") },
+                    leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, tint = SaffronGold) },
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = "Show/Hide Password"
                             )
-                        )
-                    }
-                }
-                if (pinError) {
-                    Text("Incorrect PIN. Try 1234.", color = RoseAlert, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-                val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("C", "0", "OK"))
-                rows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                        row.forEach { key ->
-                            Surface(
-                                shape = CircleShape,
-                                color = if (key == "OK") EmeraldNeon else ext.glassCardBg,
-                                border = BorderStroke(1.dp, ext.glassBorder),
-                                modifier = Modifier.size(66.dp).clickable {
-                                    pinError = false
-                                    when (key) {
-                                        "C" -> pinInput = ""
-                                        "OK" -> {
-                                            if (pinInput == "1234") unlocked = true
-                                            else { pinError = true; pinInput = "" }
-                                        }
-                                        else -> if (pinInput.length < 4) {
-                                            pinInput += key
-                                            if (pinInput == "1234") unlocked = true
-                                        }
-                                    }
-                                }.testTag("pin_key_$key")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        key,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (key == "OK") Color(0xFF052E16) else MaterialTheme.colorScheme.onBackground
-                                    )
-                                }
-                            }
                         }
-                    }
+                    },
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    isError = passwordError,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp).testTag("admin_password_input")
+                )
+                if (passwordError) {
+                    Text(
+                        "Incorrect password. Please try again.",
+                        color = RoseAlert,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        if (passwordInput.trim() == "Learnx27") {
+                            unlocked = true
+                            passwordError = false
+                        } else {
+                            passwordError = true
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp).height(50.dp).testTag("admin_unlock_btn")
+                ) {
+                    Icon(Icons.Filled.LockOpen, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Unlock Admin Panel", fontWeight = FontWeight.ExtraBold)
                 }
             }
         } else {
@@ -199,11 +217,13 @@ fun AdminPanelScreen(
             ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 12.dp) {
                 listOf(
                     "Overview",
+                    "Courses (${batches.size})",
+                    "+ Content (${lectures.size})",
+                    "Test Series (${testSeriesList.size})",
+                    "Course Doubts (${courseDoubts.size})",
                     "Raj Slides (${rajasthanSlides.size})",
                     "Scorecards ($totalScorecards)",
                     "Students ($totalStudents)",
-                    "Batches",
-                    "YT + Drive PDF",
                     "Online OMR",
                     "CA & MCQs",
                     "Broadcast (${notifications.size})",
@@ -212,22 +232,36 @@ fun AdminPanelScreen(
                 ).forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
-                        if (idx == 10) onRefreshBackup()
+                        if (idx == 12) onRefreshBackup()
                     }, text = { Text(label, fontWeight = FontWeight.SemiBold) })
                 }
             }
 
             when (activeTab) {
                 0 -> AdminOverviewTab(totalStudents, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
-                1 -> AdminRajSlidesTab(rajasthanSlides, onSaveRajSlide, onDeleteRajSlide, onRestore50Slides)
-                2 -> AdminScorecardsTab(adminScorecards, localScorecards, onDeleteScorecard)
-                3 -> AdminStudentsTab(cloudUsers, users, onDeleteUser)
-                4 -> AdminBatchesTab(batches, onSaveBatch, onDeleteBatch)
-                5 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
-                6 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
-                7 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
-                8 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
-                9 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
+                1 -> AdminBatchesTab(batches, enrollments, onSaveBatch, onDeleteBatch, onToggleBlockEnrollment)
+                2 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
+                3 -> AdminTestSeriesTab(
+                    batches = batches,
+                    testSeriesList = testSeriesList,
+                    seriesTestsList = seriesTestsList,
+                    seriesQuestionsList = seriesQuestionsList,
+                    onSaveSeries = onSaveTestSeries,
+                    onDeleteSeries = onDeleteTestSeries,
+                    onSaveTest = onSaveSeriesTest,
+                    onDeleteTest = onDeleteSeriesTest,
+                    onSaveQuestion = onSaveSeriesQuestion,
+                    onDeleteQuestion = onDeleteSeriesQuestion,
+                    onBulkImportJson = onBulkImportQuestionsJson
+                )
+                4 -> AdminCourseDoubtsTab(batches, courseDoubts, onReplyCourseDoubt)
+                5 -> AdminRajSlidesTab(rajasthanSlides, onSaveRajSlide, onDeleteRajSlide, onRestore50Slides, onSyncAll50Slides)
+                6 -> AdminScorecardsTab(adminScorecards, localScorecards, onDeleteScorecard)
+                7 -> AdminStudentsTab(cloudUsers, users, onDeleteUser)
+                8 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
+                9 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
+                10 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
+                11 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
                 else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
             }
         }
@@ -380,16 +414,29 @@ private fun AdminStudentsTab(
 }
 
 @Composable
-private fun AdminBatchesTab(batches: List<BatchEntity>, onSave: (BatchEntity) -> Unit, onDelete: (BatchEntity) -> Unit) {
+private fun AdminBatchesTab(
+    batches: List<BatchEntity>,
+    enrollments: List<CourseEnrollmentEntity>,
+    onSave: (BatchEntity) -> Unit,
+    onDelete: (BatchEntity) -> Unit,
+    onToggleBlock: (CourseEnrollmentEntity, Boolean) -> Unit
+) {
+    val context = LocalContext.current
     var editingId by remember { mutableLongStateOf(0L) }
+    var editingCloudId by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var targetExam by remember { mutableStateOf("RPSC RAS") }
     var teacher by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var imageUrl by remember { mutableStateOf("") }
     var isKhazana by remember { mutableStateOf(false) }
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) ImageDataUtils.uriToCompactDataUri(context, uri)?.let { imageUrl = it }
+    }
+
     fun resetForm() {
-        editingId = 0L; title = ""; targetExam = "RPSC RAS"; teacher = ""; description = ""; isKhazana = false
+        editingId = 0L; editingCloudId = ""; title = ""; targetExam = "RPSC RAS"; teacher = ""; description = ""; imageUrl = ""; isKhazana = false
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -397,41 +444,100 @@ private fun AdminBatchesTab(batches: List<BatchEntity>, onSave: (BatchEntity) ->
             GlassCard(cornerRadius = 18.dp, borderColor = if (editingId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (editingId > 0L) "Edit Batch #$editingId" else "Add New Course / Batch", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(if (editingId > 0L) "Edit Course #$editingId" else "Add New Course (Firestore Sync)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         if (editingId > 0L) TextButton(onClick = ::resetForm) { Text("Cancel") }
                     }
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Batch Title") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Course Title") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = targetExam, onValueChange = { targetExam = it }, label = { Text("Target Exam (RAS/Sainik/RMS/RIMC/JNV/Class 8-12)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = teacher, onValueChange = { teacher = it }, label = { Text("Teacher Name") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (imageUrl.isNotBlank()) "Banner Ready ✓" else "Upload Course Image", fontSize = 12.sp)
+                        }
+                        if (imageUrl.isNotBlank()) {
+                            OutlinedButton(onClick = { imageUrl = "" }) { Text("Clear") }
+                        }
+                    }
+                    if (imageUrl.isNotBlank()) {
+                        SmartImage(model = imageUrl, contentDescription = "Course image", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)))
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("Khazana Archive Batch?")
+                        Text("Khazana Archive Course?")
                         Switch(checked = isKhazana, onCheckedChange = { isKhazana = it })
                     }
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
-                                onSave(BatchEntity(id = editingId, title = title, targetExam = targetExam, teacherName = teacher.ifBlank { "SuperEdu Faculty" }, description = description.ifBlank { "Complete syllabus batch" }, isKhazana = isKhazana))
+                                onSave(
+                                    BatchEntity(
+                                        id = editingId,
+                                        cloudId = editingCloudId,
+                                        title = title.trim(),
+                                        targetExam = targetExam.ifBlank { "RPSC RAS" },
+                                        teacherName = teacher.ifBlank { "SuperEdu Faculty" },
+                                        description = description.ifBlank { "Complete syllabus course" },
+                                        imageUrl = imageUrl,
+                                        isKhazana = isKhazana,
+                                        published = true
+                                    )
+                                )
                                 resetForm()
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text(if (editingId > 0L) "Update Batch" else "Save Batch") }
+                    ) { Text(if (editingId > 0L) "Update Course" else "Publish Course") }
                 }
             }
         }
-        items(batches, key = { it.id }) { b ->
+        items(batches, key = { it.cloudId.ifBlank { "b_${it.id}" } }) { b ->
             GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (b.imageUrl.isNotBlank()) {
+                        SmartImage(model = b.imageUrl, contentDescription = b.title, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)))
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(b.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text("${b.targetExam} • ${b.teacherName}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
                     }
                     IconButton(onClick = {
-                        editingId = b.id; title = b.title; targetExam = b.targetExam; teacher = b.teacherName; description = b.description; isKhazana = b.isKhazana
-                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Batch", tint = SaffronGold) }
-                    IconButton(onClick = { onDelete(b) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Batch", tint = RoseAlert) }
+                        editingId = b.id; editingCloudId = b.cloudId; title = b.title; targetExam = b.targetExam; teacher = b.teacherName; description = b.description; imageUrl = b.imageUrl; isKhazana = b.isKhazana
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Course", tint = SaffronGold) }
+                    IconButton(onClick = { onDelete(b) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Course", tint = RoseAlert) }
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(6.dp))
+            Text("Enrolled Students — Block / Unblock (${enrollments.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = SaffronGold)
+        }
+        if (enrollments.isEmpty()) {
+            item { Text("No student enrollments synced yet.", fontSize = 12.sp, color = LocalSuperEduColors.current.subtleText) }
+        } else {
+            items(enrollments, key = { "enr_${it.id}" }) { enr ->
+                val courseTitle = batches.find { it.cloudId == enr.batchCloudId }?.title ?: enr.batchTitle.ifBlank { enr.batchCloudId }
+                GlassCard(
+                    cornerRadius = 14.dp,
+                    borderColor = if (enr.blocked) RoseAlert.copy(alpha = 0.65f) else EmeraldNeon.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(enr.studentName.ifBlank { enr.studentEmail.ifBlank { enr.studentUid } }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Course: $courseTitle", fontSize = 11.sp, color = ElectricCyan)
+                            if (enr.studentEmail.isNotBlank()) Text(enr.studentEmail, fontSize = 10.sp, color = LocalSuperEduColors.current.subtleText)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (enr.blocked) "Blocked" else "Active", fontSize = 10.sp, color = if (enr.blocked) RoseAlert else EmeraldNeon, fontWeight = FontWeight.Bold)
+                            Switch(checked = enr.blocked, onCheckedChange = { blocked -> onToggleBlock(enr, blocked) })
+                        }
+                    }
                 }
             }
         }
@@ -447,14 +553,14 @@ private fun AdminLecturesTab(
 ) {
     var editingId by remember { mutableLongStateOf(0L) }
     var editingCloudId by remember { mutableStateOf("") }
-    var selectedBatchId by remember { mutableLongStateOf(batches.firstOrNull()?.id ?: 1L) }
+    var contentType by remember { mutableStateOf("VIDEO_PDF") } // VIDEO, VIDEO_PDF, PDF
+    var assignFree by remember { mutableStateOf(batches.isEmpty()) }
+    var selectedBatch by remember(batches) { mutableStateOf(batches.firstOrNull()) }
     var chapter by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var youtubeUrl by remember { mutableStateOf("") }
     var pdfTitle by remember { mutableStateOf("") }
     var drivePdfUrl by remember { mutableStateOf("") }
-    var speedText by remember { mutableStateOf("1.0") }
-    var durationMin by remember { mutableStateOf("45") }
     var isLive by remember { mutableStateOf(false) }
     var showBatchMenu by remember { mutableStateOf(false) }
 
@@ -462,7 +568,7 @@ private fun AdminLecturesTab(
     val extractedDriveId = remember(drivePdfUrl) { GoogleDriveUtils.extractDriveFileId(drivePdfUrl) }
 
     fun resetForm() {
-        editingId = 0L; editingCloudId = ""; chapter = ""; title = ""; youtubeUrl = ""; pdfTitle = ""; drivePdfUrl = ""; speedText = "1.0"; durationMin = "45"; isLive = false
+        editingId = 0L; editingCloudId = ""; chapter = ""; title = ""; youtubeUrl = ""; pdfTitle = ""; drivePdfUrl = ""; isLive = false
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -470,64 +576,75 @@ private fun AdminLecturesTab(
             GlassCard(cornerRadius = 18.dp, borderColor = if (editingId > 0L) SaffronGold else LocalSuperEduColors.current.glassBorder, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (editingId > 0L) "Edit Lecture #$editingId" else "Upload YT Lecture + Drive PDF (Cloud Sync)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(if (editingId > 0L) "Edit Content #$editingId" else "Add Content (Video / Video+PDF / PDF)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         if (editingId > 0L) TextButton(onClick = ::resetForm) { Text("Cancel") }
                     }
-                    Box {
-                        OutlinedButton(onClick = { showBatchMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Batch: ${batches.find { it.id == selectedBatchId }?.title ?: "Select Batch"}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("VIDEO" to "Video Only", "VIDEO_PDF" to "Video + PDF", "PDF" to "PDF Only").forEach { (key, label) ->
+                            FilterChip(selected = contentType == key, onClick = { contentType = key }, label = { Text(label, fontSize = 11.sp) })
                         }
-                        DropdownMenu(expanded = showBatchMenu, onDismissRequest = { showBatchMenu = false }) {
-                            batches.forEach { b ->
-                                DropdownMenuItem(text = { Text(b.title) }, onClick = { selectedBatchId = b.id; showBatchMenu = false })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Free / Open Library (No Course)?")
+                        Switch(checked = assignFree, onCheckedChange = { assignFree = it })
+                    }
+                    if (!assignFree && batches.isNotEmpty()) {
+                        Box {
+                            OutlinedButton(onClick = { showBatchMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Course: ${selectedBatch?.title ?: "Select Course"}")
+                            }
+                            DropdownMenu(expanded = showBatchMenu, onDismissRequest = { showBatchMenu = false }) {
+                                batches.forEach { b ->
+                                    DropdownMenuItem(text = { Text(b.title) }, onClick = { selectedBatch = b; showBatchMenu = false })
+                                }
                             }
                         }
                     }
                     OutlinedTextField(value = chapter, onValueChange = { chapter = it }, label = { Text("Chapter Name") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Lecture Title") }, modifier = Modifier.fillMaxWidth().testTag("admin_lecture_title_input"))
-                    OutlinedTextField(
-                        value = youtubeUrl,
-                        onValueChange = { youtubeUrl = it },
-                        label = { Text("YouTube Video URL / Live Link") },
-                        supportingText = {
-                            if (youtubeUrl.isNotBlank()) {
-                                Text(
-                                    if (extractedId != null) "✓ Valid YouTube ID: $extractedId" else "Saved as custom stream URL",
-                                    color = if (extractedId != null) EmeraldNeon else SaffronGold
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("admin_yt_url_input")
-                    )
-                    OutlinedTextField(
-                        value = pdfTitle,
-                        onValueChange = { pdfTitle = it },
-                        label = { Text("PDF Display Title") },
-                        placeholder = { Text("e.g., Rajasthan Geography Notes.pdf") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = drivePdfUrl,
-                        onValueChange = { drivePdfUrl = it },
-                        label = { Text("Google Drive PDF Link (No Watermark)") },
-                        placeholder = { Text("https://drive.google.com/file/d/.../view") },
-                        supportingText = {
-                            if (drivePdfUrl.isNotBlank()) {
-                                Text(
-                                    when {
-                                        extractedDriveId != null -> "✓ Clean Drive Embed Ready (ID: $extractedDriveId)"
-                                        GoogleDriveUtils.hasRemotePdf(drivePdfUrl) -> "✓ Direct PDF Embed Ready"
-                                        else -> "Paste a valid https:// Google Drive share link"
-                                    },
-                                    color = if (extractedDriveId != null || GoogleDriveUtils.hasRemotePdf(drivePdfUrl)) EmeraldNeon else RoseAlert
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("admin_drive_pdf_input")
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = speedText, onValueChange = { speedText = it }, label = { Text("Default Speed") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = durationMin, onValueChange = { durationMin = it }, label = { Text("Duration (min)") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Content Title") }, modifier = Modifier.fillMaxWidth().testTag("admin_lecture_title_input"))
+                    if (contentType == "VIDEO" || contentType == "VIDEO_PDF") {
+                        OutlinedTextField(
+                            value = youtubeUrl,
+                            onValueChange = { youtubeUrl = it },
+                            label = { Text("YouTube URL (Duration auto-detected)") },
+                            supportingText = {
+                                if (youtubeUrl.isNotBlank()) {
+                                    Text(
+                                        if (extractedId != null) "✓ Valid YouTube ID: $extractedId (auto duration)" else "Saved as custom stream URL",
+                                        color = if (extractedId != null) EmeraldNeon else SaffronGold
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("admin_yt_url_input")
+                        )
+                    }
+                    if (contentType == "VIDEO_PDF" || contentType == "PDF") {
+                        OutlinedTextField(
+                            value = pdfTitle,
+                            onValueChange = { pdfTitle = it },
+                            label = { Text("PDF Display Title") },
+                            placeholder = { Text("e.g., Rajasthan Geography Notes.pdf") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = drivePdfUrl,
+                            onValueChange = { drivePdfUrl = it },
+                            label = { Text("Google Drive PDF Link (No Watermark)") },
+                            placeholder = { Text("https://drive.google.com/file/d/.../view") },
+                            supportingText = {
+                                if (drivePdfUrl.isNotBlank()) {
+                                    Text(
+                                        when {
+                                            extractedDriveId != null -> "✓ Clean Drive Embed Ready (ID: $extractedDriveId)"
+                                            GoogleDriveUtils.hasRemotePdf(drivePdfUrl) -> "✓ Direct PDF Embed Ready"
+                                            else -> "Paste a valid https:// Google Drive share link"
+                                        },
+                                        color = if (extractedDriveId != null || GoogleDriveUtils.hasRemotePdf(drivePdfUrl)) EmeraldNeon else RoseAlert
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("admin_drive_pdf_input")
+                        )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Mark as LIVE Class?")
@@ -536,20 +653,23 @@ private fun AdminLecturesTab(
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
+                                val target = if (assignFree) null else selectedBatch
                                 onSave(
                                     LectureEntity(
                                         id = editingId,
                                         cloudId = editingCloudId,
-                                        batchId = selectedBatchId,
+                                        batchId = target?.id ?: 0L,
+                                        batchCloudId = target?.cloudId.orEmpty(),
+                                        contentType = contentType,
                                         chapterName = chapter.ifBlank { "Special Session" },
-                                        title = title,
-                                        teacherName = batches.find { it.id == selectedBatchId }?.teacherName ?: "Faculty",
-                                        videoUrl = youtubeUrl.trim(),
-                                        youtubeId = extractedId.orEmpty(),
-                                        pdfTitle = pdfTitle.ifBlank { "Class_Notes.pdf" },
-                                        pdfUrl = drivePdfUrl.trim(),
-                                        defaultSpeed = speedText.toFloatOrNull()?.coerceIn(0.5f, 4.0f) ?: 1.0f,
-                                        durationSec = (durationMin.toIntOrNull() ?: 45) * 60,
+                                        title = title.trim(),
+                                        teacherName = target?.teacherName ?: "Faculty",
+                                        videoUrl = if (contentType == "PDF") "" else youtubeUrl.trim(),
+                                        youtubeId = if (contentType == "PDF") "" else extractedId.orEmpty(),
+                                        pdfTitle = if (contentType == "VIDEO") "" else pdfTitle.ifBlank { "Class_Notes.pdf" },
+                                        pdfUrl = if (contentType == "VIDEO") "" else drivePdfUrl.trim(),
+                                        defaultSpeed = 1.0f,
+                                        durationSec = 0, // auto-detected from YouTube
                                         isLive = isLive
                                     )
                                 )
@@ -559,25 +679,28 @@ private fun AdminLecturesTab(
                         modifier = Modifier.fillMaxWidth().testTag("admin_save_lecture_btn"),
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text(if (editingId > 0L) "Update Lecture (Cloud Sync)" else "Publish Lecture + Drive PDF", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (editingId > 0L) "Update Content (Cloud Sync)" else "Publish Content", fontWeight = FontWeight.Bold) }
                 }
             }
         }
-        items(lectures, key = { it.id }) { l ->
+        items(lectures, key = { it.cloudId.ifBlank { "lec_${it.id}" } }) { l ->
             GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(l.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(
-                            "${l.chapterName} • ${if (l.youtubeId.isNotBlank()) "YT: ${l.youtubeId}" else "No YT"} • ${if (GoogleDriveUtils.hasRemotePdf(l.pdfUrl)) "Drive PDF ✓" else "No PDF"}",
+                            "${l.contentType} • ${l.chapterName} • ${if (l.youtubeId.isNotBlank()) "YT: ${l.youtubeId}" else "No YT"} • ${if (GoogleDriveUtils.hasRemotePdf(l.pdfUrl)) "Drive PDF ✓" else "No PDF"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (GoogleDriveUtils.hasRemotePdf(l.pdfUrl)) EmeraldNeon else ElectricCyan
                         )
                     }
                     IconButton(onClick = {
-                        editingId = l.id; editingCloudId = l.cloudId; selectedBatchId = l.batchId; chapter = l.chapterName; title = l.title; youtubeUrl = l.videoUrl; pdfTitle = l.pdfTitle; drivePdfUrl = l.pdfUrl; speedText = l.defaultSpeed.toString(); durationMin = (l.durationSec / 60).toString(); isLive = l.isLive
-                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Lecture", tint = SaffronGold) }
-                    IconButton(onClick = { onDelete(l) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Lecture", tint = RoseAlert) }
+                        editingId = l.id; editingCloudId = l.cloudId; contentType = l.contentType.ifBlank { "VIDEO_PDF" }
+                        assignFree = l.batchId == 0L && l.batchCloudId.isBlank()
+                        selectedBatch = batches.find { it.cloudId == l.batchCloudId || it.id == l.batchId }
+                        chapter = l.chapterName; title = l.title; youtubeUrl = l.videoUrl; pdfTitle = l.pdfTitle; drivePdfUrl = l.pdfUrl; isLive = l.isLive
+                    }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Content", tint = SaffronGold) }
+                    IconButton(onClick = { onDelete(l) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Content", tint = RoseAlert) }
                 }
             }
         }
@@ -1145,7 +1268,8 @@ private fun AdminRajSlidesTab(
     slides: List<RajasthanSlideEntity>,
     onSave: (RajasthanSlideEntity) -> Unit,
     onDelete: (RajasthanSlideEntity) -> Unit,
-    onRestore50: () -> Unit
+    onRestore50: () -> Unit,
+    onSyncAll50: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var editingId by remember { mutableLongStateOf(0L) }
@@ -1247,6 +1371,15 @@ private fun AdminRajSlidesTab(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Restore All 50 Authentic Rajasthan Slides")
                     }
+                    Button(
+                        onClick = onSyncAll50,
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF06202B)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sync All 50 Slides to Firebase Cloud", fontWeight = FontWeight.ExtraBold)
+                    }
                 }
             }
         }
@@ -1271,6 +1404,11 @@ private fun AdminRajSlidesTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${s.orderIndex}. ${s.title}", fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                         Text("${s.category} • ${s.statBadge}", style = MaterialTheme.typography.labelSmall, color = SaffronGold, maxLines = 1)
+                    }
+                    if (s.imageUrl.isNotBlank()) {
+                        IconButton(onClick = { onSave(s.copy(imageUrl = "")) }) {
+                            Icon(Icons.Filled.HideImage, contentDescription = "Reset Default Image", tint = ElectricCyan)
+                        }
                     }
                     IconButton(onClick = {
                         editingId = s.id; editingCloudId = s.cloudId; title = s.title; factText = s.factText

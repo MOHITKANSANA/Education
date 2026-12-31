@@ -19,11 +19,14 @@ data class BatchEntity(
     val title: String,
     val targetExam: String,
     val teacherName: String,
-    val bannerColorHex: String = "#2563EB",
-    val bannerSecondaryHex: String = "#1E1B4B",
+    val bannerColorHex: String = "#6C3DF5",
+    val bannerSecondaryHex: String = "#1D1142",
     val description: String,
     val isKhazana: Boolean = false,
-    val isEnrolled: Boolean = false
+    val isEnrolled: Boolean = false,
+    val imageUrl: String = "",
+    val published: Boolean = true,
+    val cloudId: String = ""
 )
 
 @Entity(tableName = "admin_lectures")
@@ -42,7 +45,9 @@ data class LectureEntity(
     val isLive: Boolean = false,
     val liveViewers: Int = 0,
     val isCompleted: Boolean = false,
-    val cloudId: String = ""
+    val cloudId: String = "",
+    val batchCloudId: String = "",
+    val contentType: String = "VIDEO_PDF" // "VIDEO", "VIDEO_PDF", "PDF"
 )
 
 @Entity(tableName = "omr_tests")
@@ -215,4 +220,74 @@ data class MainsScorecardEntity(
     val modelAnswer: String = "",
     val markedImageDataUri: String = "",
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "course_enrollments")
+data class CourseEnrollmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val studentUid: String = "",
+    val studentName: String = "",
+    val studentEmail: String = "",
+    val batchCloudId: String = "",
+    val batchTitle: String = "",
+    val blocked: Boolean = false,
+    val enrolledAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "course_doubts")
+data class CourseDoubtEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val batchCloudId: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val isTeacher: Boolean = false,
+    val message: String = "",
+    val timestampLabel: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "test_series")
+data class TestSeriesEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val title: String = "",
+    val examTag: String = "RPSC RAS",
+    val description: String = "",
+    val imageUrl: String = "",
+    val linkedBatchCloudId: String = "",
+    val orderIndex: Int = 0,
+    val published: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "series_tests")
+data class SeriesTestEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val seriesCloudId: String = "",
+    val linkedBatchCloudId: String = "",
+    val title: String = "",
+    val durationMin: Int = 30,
+    val marksPerCorrect: Float = 2.0f,
+    val negativeMarks: Float = 0.66f,
+    val published: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "series_questions")
+data class SeriesQuestionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
+    val testCloudId: String = "",
+    val questionText: String = "",
+    val optionA: String = "",
+    val optionB: String = "",
+    val optionC: String = "",
+    val optionD: String = "",
+    val correctIndex: Int = 0,
+    val explanation: String = "",
+    val imageUrl: String = "",
+    val orderIndex: Int = 0
 )

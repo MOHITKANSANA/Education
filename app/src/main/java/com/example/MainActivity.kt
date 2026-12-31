@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -160,15 +161,16 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
         }
     }
 
+    val testLoginName by themePrefs.testLoginName.collectAsStateWithLifecycle(initialValue = "")
+
     when {
         !splashDone -> {
             SplashScreen(
-                isReturningUser = currentUser != null,
+                isReturningUser = currentUser != null || testLoginName.isNotBlank(),
                 onFinished = { splashDone = true }
             )
         }
-        currentUser == null -> {
-            // Unauthenticated: NO feature ViewModels or Firestore listeners are composed here
+        currentUser == null && testLoginName.isBlank() -> {
             AuthSignUpScreen(
                 firebaseReady = firebaseReady,
                 onAuthSuccess = { signedInUser ->
@@ -176,16 +178,24 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
                     val bestName = signedInUser.displayName ?: signedInUser.email?.substringBefore("@")
                     val bestPhoto = resolveBestGooglePhotoUrl(signedInUser)
                     scope.launch {
+                        themePrefs.setTestLoginName("")
                         themePrefs.setCachedAuthProfile(bestName, bestPhoto)
+                    }
+                },
+                onTestLogin = { name ->
+                    scope.launch {
+                        themePrefs.setTestLoginName(name)
                     }
                 }
             )
         }
         else -> {
-            val user = currentUser!!
-            key(user.uid) {
+            val user = currentUser
+            val sessionKey = user?.uid ?: "testing_${testLoginName.lowercase()}"
+            key(sessionKey) {
                 AuthenticatedSuperEduHost(
                     user = user,
+                    testLoginName = testLoginName,
                     themePrefs = themePrefs,
                 )
             }
@@ -195,7 +205,8 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
 
 @Composable
 private fun AuthenticatedSuperEduHost(
-    user: FirebaseUser,
+    user: FirebaseUser?,
+    testLoginName: String,
     themePrefs: ThemePreferences,
 ) {
     val context = LocalContext.current
@@ -219,16 +230,21 @@ private fun AuthenticatedSuperEduHost(
         }
     }
 
-    val initialPhoto = remember(user.uid) { resolveBestGooglePhotoUrl(user) }
-    val initialName = remember(user.uid) {
-        user.displayName?.takeIf { it.isNotBlank() }
-            ?: user.email?.substringBefore("@")
-            ?: "Student"
+    val isTestingMode = user == null && testLoginName.isNotBlank()
+    val effectiveUid = user?.uid ?: "test_user_${testLoginName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+    val initialPhoto = remember(effectiveUid) { if (user != null) resolveBestGooglePhotoUrl(user) else null }
+    val initialName = remember(effectiveUid, testLoginName) {
+        if (user != null) {
+            user.displayName?.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")
+                ?: "Student"
+        } else {
+            testLoginName.ifBlank { "Test Admin" }
+        }
     }
 
-    // Keyed by user.uid so switching accounts tears down and recreates state cleanly
     val vm: MainViewModel = viewModel(
-        key = user.uid,
+        key = effectiveUid,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -241,10 +257,11 @@ private fun AuthenticatedSuperEduHost(
                     repository = SuperEduRepository(localDb.dao()),
                     themePrefs = themePrefs,
                     cloudRepo = FirestoreSyncRepository(firestore),
-                    currentUserId = user.uid,
+                    currentUserId = effectiveUid,
                     authDisplayName = initialName,
-                    authEmail = user.email,
+                    authEmail = user?.email,
                     initialPhotoUrl = initialPhoto,
+                    isTestingMode = isTestingMode,
                     onNewBroadcast = { n ->
                         AppNotificationHelper.showBroadcastNotification(
                             context = app,
@@ -258,26 +275,33 @@ private fun AuthenticatedSuperEduHost(
         }
     )
 
-    // Silently cache & refresh Google profile name/photo without ever logging out on offline errors
-    LaunchedEffect(user.uid) {
+    LaunchedEffect(effectiveUid) {
         vm.updateAuthProfile(initialName, initialPhoto)
-        runCatching {
-            user.reload().await()
-            val refreshed = Firebase.auth.currentUser
-            if (refreshed != null && refreshed.uid == user.uid) {
-                vm.updateAuthProfile(
-                    displayName = refreshed.displayName ?: refreshed.email?.substringBefore("@"),
-                    photoUrl = resolveBestGooglePhotoUrl(refreshed)
-                )
+        if (user != null) {
+            runCatching {
+                user.reload().await()
+                val refreshed = Firebase.auth.currentUser
+                if (refreshed != null && refreshed.uid == user.uid) {
+                    vm.updateAuthProfile(
+                        displayName = refreshed.displayName ?: refreshed.email?.substringBefore("@"),
+                        photoUrl = resolveBestGooglePhotoUrl(refreshed)
+                    )
+                }
             }
         }
     }
 
     SuperEduApp(
         vm = vm,
+        currentUid = effectiveUid,
         onSignOut = {
-            scope.launch { themePrefs.clearCachedAuthProfile() }
-            signOutGoogle(credentialManager = credentialManager, scope = scope)
+            scope.launch {
+                themePrefs.clearCachedAuthProfile()
+                themePrefs.setTestLoginName("")
+            }
+            if (user != null) {
+                signOutGoogle(credentialManager = credentialManager, scope = scope)
+            }
         }
     )
 }
@@ -285,6 +309,7 @@ private fun AuthenticatedSuperEduHost(
 @Composable
 private fun SuperEduApp(
     vm: MainViewModel,
+    currentUid: String,
     onSignOut: () -> Unit,
 ) {
     val currentScreen by vm.currentScreen.collectAsStateWithLifecycle()
@@ -328,6 +353,15 @@ private fun SuperEduApp(
     val pendingLecture by vm.pendingLectureForSelector.collectAsStateWithLifecycle()
     val activeLecture by vm.activeLecture.collectAsStateWithLifecycle()
     val activeEngine by vm.activePlayerEngine.collectAsStateWithLifecycle()
+    val enrollments by vm.enrollments.collectAsStateWithLifecycle()
+    val courseDoubts by vm.courseDoubts.collectAsStateWithLifecycle()
+    val testSeriesList by vm.testSeriesList.collectAsStateWithLifecycle()
+    val seriesTestsList by vm.seriesTestsList.collectAsStateWithLifecycle()
+    val seriesQuestionsList by vm.seriesQuestionsList.collectAsStateWithLifecycle()
+    val activeCourseStudy by vm.activeCourseStudy.collectAsStateWithLifecycle()
+    val activeFullScreenPdf by vm.activeFullScreenPdf.collectAsStateWithLifecycle()
+    val showCurrentAffairsScreen by vm.showCurrentAffairsScreen.collectAsStateWithLifecycle()
+    val activeSeriesTestRunner by vm.activeSeriesTestRunner.collectAsStateWithLifecycle()
 
     val showDoubtSheet by vm.showDoubtSheet.collectAsStateWithLifecycle()
     val showSavedVault by vm.showSavedVault.collectAsStateWithLifecycle()
@@ -365,8 +399,41 @@ private fun SuperEduApp(
         EXAM_CATALOG.filter { it.id in selectedExamIds }.ifEmpty { listOf(activeExam) }
     }
 
+    // Centralized BackHandler so Back never abruptly exits app from sub-screens or non-Home tabs
+    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
+        drawerScope.launch { drawerState.close() }
+    }
+    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
+        vm.selectTab(MainTab.HOME)
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when {
+            activeFullScreenPdf != null -> {
+                val req = activeFullScreenPdf!!
+                BackHandler { vm.closeFullScreenPdf() }
+                FullScreenPdfViewerScreen(
+                    title = req.title,
+                    pdfUrl = req.url,
+                    onBack = vm::closeFullScreenPdf
+                )
+            }
+            activeSeriesTestRunner != null -> {
+                val test = activeSeriesTestRunner!!
+                BackHandler { vm.closeSeriesTestRunner() }
+                val qList = remember(seriesQuestionsList, test.cloudId) {
+                    seriesQuestionsList.filter { it.testCloudId == test.cloudId }
+                }
+                SeriesTestRunnerScreen(
+                    test = test,
+                    questions = qList,
+                    onFinishRewardXp = { xp ->
+                        vm.rewardXp(xp, 10)
+                        vm.triggerConfetti()
+                    },
+                    onClose = vm::closeSeriesTestRunner
+                )
+            }
             showAdminPanel -> {
                 AdminPanelScreen(
                     users = allUsers,
@@ -407,10 +474,26 @@ private fun SuperEduApp(
                     onRefreshBackup = vm::refreshBackupPreview,
                     onGetExportJson = vm::getExportJson,
                     onImportJson = vm::importBackupJson,
-                    onResetData = vm::resetAuthenticData
+                    onResetData = vm::resetAuthenticData,
+                    enrollments = enrollments,
+                    courseDoubts = courseDoubts,
+                    testSeriesList = testSeriesList,
+                    seriesTestsList = seriesTestsList,
+                    seriesQuestionsList = seriesQuestionsList,
+                    onToggleBlockEnrollment = vm::adminToggleBlockEnrollment,
+                    onReplyCourseDoubt = { bCid, msg -> vm.sendCourseDoubt(bCid, msg, isTeacher = true) },
+                    onSaveTestSeries = vm::adminSaveTestSeries,
+                    onDeleteTestSeries = vm::adminDeleteTestSeries,
+                    onSaveSeriesTest = vm::adminSaveSeriesTest,
+                    onDeleteSeriesTest = vm::adminDeleteSeriesTest,
+                    onSaveSeriesQuestion = vm::adminSaveSeriesQuestion,
+                    onDeleteSeriesQuestion = vm::adminDeleteSeriesQuestion,
+                    onBulkImportQuestionsJson = vm::adminBulkImportQuestionsJson,
+                    onSyncAll50Slides = vm::adminSyncAll50SlidesToCloud
                 )
             }
             showMainsEvalScreen -> {
+                BackHandler { vm.setShowMainsEval(false) }
                 MainsEvaluationScreen(
                     evalState = mainsEvalState,
                     generatedPaper = generatedPaper,
@@ -423,11 +506,20 @@ private fun SuperEduApp(
                 )
             }
             showPinkOmrPage -> {
+                BackHandler { vm.setShowPinkOmrPage(false) }
                 PinkOmrPage(
                     onlineTests = publishedOmrTests,
                     onBack = { vm.setShowPinkOmrPage(false) },
                     onRewardXp = vm::rewardXp,
                     onTriggerConfetti = vm::triggerConfetti
+                )
+            }
+            showCurrentAffairsScreen -> {
+                BackHandler { vm.setShowCurrentAffairs(false) }
+                CurrentAffairsScreen(
+                    affairs = currentAffairs,
+                    onToggleBookmark = vm::toggleAffairBookmark,
+                    onBack = { vm.setShowCurrentAffairs(false) }
                 )
             }
             activeLecture != null -> {
@@ -440,11 +532,33 @@ private fun SuperEduApp(
                     lectureNotes = notes.filter { it.lectureId == lec.id },
                     onBack = vm::closeVideoPlayer,
                     onSwitchEngine = vm::switchPlayerEngine,
+                    onOpenFullPdf = vm::openFullScreenPdf,
                     onToggleCompleted = { done -> vm.toggleLectureCompleted(lec, done) },
                     onSavePosition = { pos, dur -> vm.saveVideoPosition(lec.id, pos, dur) },
                     onSendChat = { msg, time -> vm.sendChat(lec.id, msg, time) },
                     onSaveNote = { sec, txt -> vm.saveTimestampNote(lec.id, sec, txt) },
                     onDeleteNote = vm::deleteNote
+                )
+            }
+            activeCourseStudy != null -> {
+                val studyBatch = activeCourseStudy!!
+                BackHandler { vm.closeCourseStudy() }
+                CourseStudyScreen(
+                    batch = studyBatch,
+                    lectures = lectures,
+                    tests = seriesTestsList,
+                    questions = seriesQuestionsList,
+                    doubts = courseDoubts,
+                    isAdmin = vm.isRuntimeAdmin,
+                    onBack = vm::closeCourseStudy,
+                    onPlayLecture = vm::requestPlayLecture,
+                    onOpenFullPdf = vm::openFullScreenPdf,
+                    onStartTest = vm::openSeriesTestRunner,
+                    onSendDoubt = { msg, isTeacher ->
+                        val cid = studyBatch.cloudId.ifBlank { "local_batch_${studyBatch.id}" }
+                        vm.sendCourseDoubt(cid, msg, isTeacher)
+                    },
+                    onAdminOpenContentAdder = { vm.setShowAdminPanel(true) }
                 )
             }
             else -> {
@@ -612,11 +726,25 @@ private fun SuperEduApp(
                                                 onClick = { vm.cycleThemeMode() }
                                             )
 
+                                            NavigationDrawerItem(
+                                                label = { Text("Daily Current Affairs") },
+                                                icon = { Icon(Icons.Filled.Newspaper, contentDescription = null, tint = ElectricCyan) },
+                                                selected = showCurrentAffairsScreen,
+                                                onClick = { vm.setShowCurrentAffairs(true); drawerScope.launch { drawerState.close() } },
+                                                modifier = Modifier.testTag("drawer_affairs_btn")
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Test Series") },
+                                                icon = { Icon(Icons.Filled.Quiz, contentDescription = null, tint = Color(0xFF8B5CF6)) },
+                                                selected = selectedTab == MainTab.TESTS,
+                                                onClick = { vm.selectTab(MainTab.TESTS); drawerScope.launch { drawerState.close() } }
+                                            )
+
                                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                                            // Admin CMS Panel Entry (PIN: 1234)
+                                            // Admin CMS Panel Entry (Password: Learnx27)
                                             NavigationDrawerItem(
-                                                label = { Text("Admin CMS Panel (PIN)", fontWeight = FontWeight.Bold, color = SaffronGold) },
+                                                label = { Text("Admin CMS Panel", fontWeight = FontWeight.Bold, color = SaffronGold) },
                                                 icon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = SaffronGold) },
                                                 selected = false,
                                                 onClick = { vm.setShowAdminPanel(true); drawerScope.launch { drawerState.close() } },
@@ -684,20 +812,25 @@ private fun SuperEduApp(
                                                     showSmartTools = true
                                                     vm.openTool(dest)
                                                 },
-                                                onOpenOmr = vm::openOmrShortcut
+                                                onOpenOmr = vm::openOmrShortcut,
+                                                onOpenCurrentAffairs = { vm.setShowCurrentAffairs(true) },
+                                                onOpenFlowcharts = {
+                                                    showSmartTools = false
+                                                    vm.selectTab(MainTab.TOOLS)
+                                                }
                                             )
                                             MainTab.BATCHES -> BatchesScreen(
                                                 batches = batches,
-                                                lectures = lectures,
+                                                enrollments = enrollments,
                                                 enrolledBatchIds = enrolledBatchIds,
-                                                onSelectLecture = vm::requestPlayLecture,
-                                                onToggleEnroll = vm::toggleBatchEnrollment,
+                                                currentUid = currentUid,
                                                 isAdmin = vm.isRuntimeAdmin,
+                                                onEnrollCourse = vm::enrollInCourse,
+                                                onOpenCourseStudy = vm::openCourseStudy,
                                                 onOpenAdminCms = { vm.setShowAdminPanel(true) },
                                                 onSaveBatch = vm::adminSaveBatch,
                                                 onDeleteBatch = vm::adminDeleteBatch,
-                                                onSaveLecture = { l, addPdf -> vm.adminSaveLecture(l, alsoAddFreePdfToLibrary = addPdf) },
-                                                onDeleteLecture = vm::adminDeleteLecture
+                                                onSaveLecture = { l, addPdf -> vm.adminSaveLecture(l, alsoAddFreePdfToLibrary = addPdf) }
                                             )
                                             MainTab.TOOLS -> {
                                                 if (!showSmartTools) {
@@ -730,7 +863,7 @@ private fun SuperEduApp(
                                                         onNavigate = vm::openTool,
                                                         onToggleVocabMastered = vm::toggleVocabMastered,
                                                         onToggleTrackItem = vm::toggleTrackItem,
-                                                        onToggleEnrollBatch = vm::toggleBatchEnrollment,
+                                                        onToggleEnrollBatch = vm::enrollInCourse,
                                                         onToggleCustomCourseLecture = vm::toggleCustomCourseLecture,
                                                         onPlayLecture = vm::requestPlayLecture,
                                                         onOpenCopyChecker = { vm.setShowMainsEval(true) },
@@ -758,17 +891,13 @@ private fun SuperEduApp(
                                                     vm.selectTab(MainTab.TOOLS)
                                                 }
                                             )
-                                            MainTab.TESTS -> TestsOmrScreen(
-                                                allQuestions = questions,
-                                                overrideQuestions = omrOverride,
-                                                autoOpenOmr = launchOmrNow,
-                                                onConsumeAutoOmr = vm::consumeOmrShortcut,
-                                                onClearOverride = vm::clearOmrOverride,
-                                                onToggleBookmark = vm::toggleQuestionBookmark,
-                                                onMarkMistake = vm::markQuestionMistake,
-                                                onRewardXp = vm::rewardXp,
-                                                onTriggerConfetti = vm::triggerConfetti,
-                                                onOpenPinkOmr = { vm.setShowPinkOmrPage(true) }
+                                            MainTab.TESTS -> TestSeriesScreen(
+                                                testSeriesList = testSeriesList,
+                                                seriesTests = seriesTestsList,
+                                                seriesQuestions = seriesQuestionsList,
+                                                isAdmin = vm.isRuntimeAdmin,
+                                                onStartTest = vm::openSeriesTestRunner,
+                                                onOpenAdminTestSeries = { vm.setShowAdminPanel(true) }
                                             )
                                         }
                                     }
@@ -806,6 +935,7 @@ private fun SuperEduApp(
             MultiPlayerSelectorModal(
                 lecture = lec,
                 onSelectEngine = vm::startLectureWithEngine,
+                onOpenFullPdf = vm::openFullScreenPdf,
                 onDismiss = vm::dismissPlayerSelector
             )
         }

@@ -345,4 +345,97 @@ interface SuperEduDao {
 
     @Delete
     suspend fun deleteScorecard(card: MainsScorecardEntity)
+
+    // Batch cloud lookup
+    @Query("SELECT * FROM batches WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getBatchByCloudId(cloudId: String): BatchEntity?
+
+    // Course Enrollments (Student enrolls once, Admin blocks/unblocks)
+    @Query("SELECT * FROM course_enrollments ORDER BY enrolledAt DESC")
+    fun observeEnrollments(): Flow<List<CourseEnrollmentEntity>>
+
+    @Query("SELECT * FROM course_enrollments WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getEnrollmentByCloudId(cloudId: String): CourseEnrollmentEntity?
+
+    @Query("SELECT * FROM course_enrollments WHERE studentUid = :uid AND batchCloudId = :batchCloudId LIMIT 1")
+    suspend fun getEnrollmentForStudentBatch(uid: String, batchCloudId: String): CourseEnrollmentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEnrollment(enrollment: CourseEnrollmentEntity): Long
+
+    @Update
+    suspend fun updateEnrollment(enrollment: CourseEnrollmentEntity)
+
+    @Delete
+    suspend fun deleteEnrollment(enrollment: CourseEnrollmentEntity)
+
+    // Course-specific Doubts
+    @Query("SELECT * FROM course_doubts ORDER BY createdAt ASC")
+    fun observeAllCourseDoubts(): Flow<List<CourseDoubtEntity>>
+
+    @Query("SELECT * FROM course_doubts WHERE batchCloudId = :batchCloudId ORDER BY createdAt ASC")
+    fun observeCourseDoubtsForBatch(batchCloudId: String): Flow<List<CourseDoubtEntity>>
+
+    @Query("SELECT * FROM course_doubts WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getCourseDoubtByCloudId(cloudId: String): CourseDoubtEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCourseDoubt(doubt: CourseDoubtEntity): Long
+
+    @Delete
+    suspend fun deleteCourseDoubt(doubt: CourseDoubtEntity)
+
+    // Test Series
+    @Query("SELECT * FROM test_series ORDER BY orderIndex ASC, createdAt DESC")
+    fun observeTestSeries(): Flow<List<TestSeriesEntity>>
+
+    @Query("SELECT * FROM test_series WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getTestSeriesByCloudId(cloudId: String): TestSeriesEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTestSeries(series: TestSeriesEntity): Long
+
+    @Update
+    suspend fun updateTestSeries(series: TestSeriesEntity)
+
+    @Delete
+    suspend fun deleteTestSeries(series: TestSeriesEntity)
+
+    // Series Tests
+    @Query("SELECT * FROM series_tests ORDER BY createdAt DESC")
+    fun observeSeriesTests(): Flow<List<SeriesTestEntity>>
+
+    @Query("SELECT * FROM series_tests WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getSeriesTestByCloudId(cloudId: String): SeriesTestEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSeriesTest(test: SeriesTestEntity): Long
+
+    @Update
+    suspend fun updateSeriesTest(test: SeriesTestEntity)
+
+    @Delete
+    suspend fun deleteSeriesTest(test: SeriesTestEntity)
+
+    // Series Questions
+    @Query("SELECT * FROM series_questions ORDER BY orderIndex ASC, id ASC")
+    fun observeSeriesQuestions(): Flow<List<SeriesQuestionEntity>>
+
+    @Query("SELECT * FROM series_questions WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getSeriesQuestionByCloudId(cloudId: String): SeriesQuestionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSeriesQuestion(question: SeriesQuestionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSeriesQuestions(questions: List<SeriesQuestionEntity>)
+
+    @Update
+    suspend fun updateSeriesQuestion(question: SeriesQuestionEntity)
+
+    @Delete
+    suspend fun deleteSeriesQuestion(question: SeriesQuestionEntity)
+
+    @Query("DELETE FROM series_questions WHERE testCloudId = :testCloudId")
+    suspend fun clearQuestionsForTest(testCloudId: String)
 }

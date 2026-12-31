@@ -36,10 +36,10 @@ enum class AppScreen {
 
 enum class MainTab(val label: String) {
     HOME("Home"),
-    BATCHES("Batches"),
+    BATCHES("Courses"),
     TOOLS("Charts"),
     LIBRARY("Library"),
-    TESTS("Tests")
+    TESTS("Test Series")
 }
 
 enum class ToolDestination {
@@ -47,17 +47,20 @@ enum class ToolDestination {
     SPEED_MATHS,
     VOCAB,
     CHALLENGER,
-    RANK_CALC,
     COURSE_BUILDER,
     AI_TEST_GEN,
     TRICK_MAKER
 }
 
 enum class PlayerEngineMode(val title: String, val shortLabel: String, val subtitle: String) {
-    VIDEO_PLUS_PDF("Player 1: Video + PDF", "P1 Video+PDF", "YouTube video + Clean Google Drive PDF below"),
-    VIDEO_ONLY("Player 2: Video Only", "P2 Cinema", "Distraction-free theater mode • 0.5x–4x speed"),
-    PDF_NOTES_AUDIO("Player 3: PDF + Audio", "P3 Studio", "Thin animated Audio bar + PDF + Notes")
+    VIDEO_PLUS_PDF("Player 1: Video + PDF", "P1 Video+PDF", "YouTube video + Clean PDF (auto Video-only if no PDF)"),
+    PDF_NOTES_AUDIO("Player 2: Audio + PDF", "P2 Studio", "Thin animated Audio bar + PDF + Notes")
 }
+
+data class FullScreenPdfRequest(
+    val title: String,
+    val url: String
+)
 
 sealed interface AiDoubtUiState {
     data object Idle : AiDoubtUiState
@@ -135,11 +138,12 @@ class MainViewModel(
     private val authDisplayName: String,
     val authEmail: String?,
     initialPhotoUrl: String?,
+    val isTestingMode: Boolean = false,
     private val onNewBroadcast: (NotificationEntity) -> Unit = {},
 ) : ViewModel() {
 
     val isRuntimeAdmin: Boolean =
-        authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
+        isTestingMode || authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
 
     private val aiRepository = SuperEduAiRepository()
     private var lastChatSentKey = ""
@@ -148,6 +152,8 @@ class MainViewModel(
     private var lastBroadcastSentAt = 0L
     private var lastLectureSaveKey = ""
     private var lastLectureSaveAt = 0L
+    private var lastDoubtSentKey = ""
+    private var lastDoubtSentAt = 0L
 
     val themeMode: StateFlow<AppThemeMode> = themePrefs.themeMode.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), AppThemeMode.DARK
@@ -155,22 +161,26 @@ class MainViewModel(
 
     // Two-tier error-safe Firestore stream for authenticated user profile
     val cloudProfileState: StateFlow<CloudUiState<CloudUserProfile?>> =
-        cloudRepo.observeProfile(currentUserId)
-            .map<CloudUserProfile?, CloudUiState<CloudUserProfile?>> { CloudUiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w("MainViewModel", "Error observing cloud profile", rootError)
-                emit(CloudUiState.Error(rootError.message ?: "Cloud sync unavailable"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = CloudUiState.Loading
-            )
+        if (isTestingMode) {
+            MutableStateFlow<CloudUiState<CloudUserProfile?>>(CloudUiState.Success(null)).asStateFlow()
+        } else {
+            cloudRepo.observeProfile(currentUserId)
+                .map<CloudUserProfile?, CloudUiState<CloudUserProfile?>> { CloudUiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w("MainViewModel", "Error observing cloud profile", rootError)
+                    emit(CloudUiState.Error(rootError.message ?: "Cloud sync unavailable"))
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000L),
+                    initialValue = CloudUiState.Loading
+                )
+        }
 
     val allUsers: StateFlow<List<UserProfileEntity>> = repository.allUsers.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
@@ -252,6 +262,28 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
+    val enrollments: StateFlow<List<CourseEnrollmentEntity>> = repository.enrollments.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val courseDoubts: StateFlow<List<CourseDoubtEntity>> = repository.courseDoubts.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val testSeriesList: StateFlow<List<TestSeriesEntity>> = repository.testSeries.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val seriesTestsList: StateFlow<List<SeriesTestEntity>> = repository.seriesTests.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val seriesQuestionsList: StateFlow<List<SeriesQuestionEntity>> = repository.seriesQuestions.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
+    )
+
+    val currentUid: String get() = currentUserId
+
     private val _cloudUsers = MutableStateFlow<List<CloudUserProfile>>(emptyList())
     val cloudUsers: StateFlow<List<CloudUserProfile>> = _cloudUsers.asStateFlow()
 
@@ -303,13 +335,14 @@ class MainViewModel(
 
     val cloudSyncLabel: StateFlow<String> = cloudProfileState
         .map { state ->
-            when (state) {
+            if (isTestingMode) "Test Mode (Local)"
+            else when (state) {
                 is CloudUiState.Loading -> "Syncing..."
                 is CloudUiState.Success -> "Cloud Synced"
                 is CloudUiState.Error -> "Offline Cache"
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "Syncing...")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), if (isTestingMode) "Test Mode (Local)" else "Syncing...")
 
     // Navigation & UI state (only authenticated screens live here)
     private val _currentScreen = MutableStateFlow(AppScreen.MAIN)
@@ -358,6 +391,19 @@ class MainViewModel(
 
     private val _showMainsEvalScreen = MutableStateFlow(false)
     val showMainsEvalScreen: StateFlow<Boolean> = _showMainsEvalScreen.asStateFlow()
+
+    // Dedicated sub-screens (Course Study, Fullscreen PDF, Current Affairs, Live Series Test Runner)
+    private val _activeCourseStudy = MutableStateFlow<BatchEntity?>(null)
+    val activeCourseStudy: StateFlow<BatchEntity?> = _activeCourseStudy.asStateFlow()
+
+    private val _activeFullScreenPdf = MutableStateFlow<FullScreenPdfRequest?>(null)
+    val activeFullScreenPdf: StateFlow<FullScreenPdfRequest?> = _activeFullScreenPdf.asStateFlow()
+
+    private val _showCurrentAffairsScreen = MutableStateFlow(false)
+    val showCurrentAffairsScreen: StateFlow<Boolean> = _showCurrentAffairsScreen.asStateFlow()
+
+    private val _activeSeriesTestRunner = MutableStateFlow<SeriesTestEntity?>(null)
+    val activeSeriesTestRunner: StateFlow<SeriesTestEntity?> = _activeSeriesTestRunner.asStateFlow()
 
     // Tests override (for launching AI generated questions directly)
     private val _activeOmrOverride = MutableStateFlow<List<QuestionEntity>?>(null)
@@ -423,56 +469,211 @@ class MainViewModel(
                 "ras"
             }
 
-            val localStats = repository.stats.first() ?: StudyStatEntity()
-            val bestPhoto = _liveAuthPhoto.value ?: themePrefs.cachedUserPhotoUrl.first().takeIf { it.isNotBlank() }
-            val profileResult = cloudRepo.ensureUserProfile(
-                displayName = _liveAuthName.value.ifBlank { authDisplayName },
-                email = authEmail,
-                photoUrl = bestPhoto,
-                defaultExamId = initialExam,
-                defaultXp = localStats.xpPoints.toLong(),
-                defaultStreak = localStats.streakDays.toLong().coerceAtLeast(1L),
-                defaultTodayMinutes = localStats.todayMinutes.toLong(),
-                defaultGoalMinutes = localStats.dailyGoalMinutes.toLong().coerceIn(10L, 1440L),
-            )
-            profileResult.onSuccess { cloud ->
-                if (cloud != null) {
-                    val cloudList = cloud.selectedExamsCsv.split(",")
-                        .map { it.trim() }
-                        .filter { id -> EXAM_CATALOG.any { it.id == id } }
-                        .ifEmpty {
-                            listOfNotNull(cloud.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } })
+            if (!isTestingMode) {
+                val localStats = repository.stats.first() ?: StudyStatEntity()
+                val bestPhoto = _liveAuthPhoto.value ?: themePrefs.cachedUserPhotoUrl.first().takeIf { it.isNotBlank() }
+                val profileResult = cloudRepo.ensureUserProfile(
+                    displayName = _liveAuthName.value.ifBlank { authDisplayName },
+                    email = authEmail,
+                    photoUrl = bestPhoto,
+                    defaultExamId = initialExam,
+                    defaultXp = localStats.xpPoints.toLong(),
+                    defaultStreak = localStats.streakDays.toLong().coerceAtLeast(1L),
+                    defaultTodayMinutes = localStats.todayMinutes.toLong(),
+                    defaultGoalMinutes = localStats.dailyGoalMinutes.toLong().coerceIn(10L, 1440L),
+                )
+                profileResult.onSuccess { cloud ->
+                    if (cloud != null) {
+                        val cloudList = cloud.selectedExamsCsv.split(",")
+                            .map { it.trim() }
+                            .filter { id -> EXAM_CATALOG.any { it.id == id } }
+                            .ifEmpty {
+                                listOfNotNull(cloud.selectedExamId.takeIf { id -> EXAM_CATALOG.any { it.id == id } })
+                            }
+                        if (cloudList.isNotEmpty()) {
+                            _selectedExamIds.value = cloudList
+                            _selectedExamId.value = cloudList.first()
+                            themePrefs.setSelectedExams(cloudList)
                         }
-                    if (cloudList.isNotEmpty()) {
-                        _selectedExamIds.value = cloudList
-                        _selectedExamId.value = cloudList.first()
-                        themePrefs.setSelectedExams(cloudList)
-                    }
-                    // Restore enrolled batches from BOTH DataStore & Cloud (never loses local enrollments)
-                    val cloudEnrolled = cloud.enrolledBatchIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
-                    val localEnrolled = themePrefs.enrolledBatchIds.first()
-                    val mergedEnrolled = cloudEnrolled + localEnrolled
-                    if (mergedEnrolled.isNotEmpty()) {
-                        themePrefs.setEnrolledBatchIds(mergedEnrolled)
-                        repository.batches.first().forEach { b ->
-                            if (b.id in mergedEnrolled && !b.isEnrolled) {
-                                repository.setBatchEnrolled(b.id, true)
+                        val cloudEnrolled = cloud.enrolledBatchIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
+                        val localEnrolled = themePrefs.enrolledBatchIds.first()
+                        val mergedEnrolled = cloudEnrolled + localEnrolled
+                        if (mergedEnrolled.isNotEmpty()) {
+                            themePrefs.setEnrolledBatchIds(mergedEnrolled)
+                            repository.batches.first().forEach { b ->
+                                if (b.id in mergedEnrolled && !b.isEnrolled) {
+                                    repository.setBatchEnrolled(b.id, true)
+                                }
+                            }
+                            if (localEnrolled.isNotEmpty() && !cloudEnrolled.containsAll(localEnrolled)) {
+                                cloudRepo.updateEnrolledBatches(mergedEnrolled.sorted().joinToString(","))
                             }
                         }
-                        if (localEnrolled.isNotEmpty() && !cloudEnrolled.containsAll(localEnrolled)) {
-                            cloudRepo.updateEnrolledBatches(mergedEnrolled.sorted().joinToString(","))
-                        }
                     }
+                }.onFailure { err ->
+                    Log.w("MainViewModel", "Initial cloud profile sync deferred: ${err.message}")
                 }
-            }.onFailure { err ->
-                Log.w("MainViewModel", "Initial cloud profile sync deferred: ${err.message}")
             }
-            // Also enforce persisted local enrollments immediately even offline
             val offlineEnrolled = themePrefs.enrolledBatchIds.first()
             if (offlineEnrolled.isNotEmpty()) {
                 repository.batches.first().forEach { b ->
                     if (b.id in offlineEnrolled && !b.isEnrolled) {
                         repository.setBatchEnrolled(b.id, true)
+                    }
+                }
+            }
+        }
+
+        if (!isTestingMode) {
+
+        // Real-time sync of Admin-created Courses / Batches
+        viewModelScope.launch {
+            cloudRepo.observePublishedBatches()
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    Log.w("MainViewModel", "CMS batches stream error", fe ?: error)
+                }
+                .collect { cloudBatches ->
+                    cloudBatches.forEach { cb ->
+                        if (cb.id.isNotBlank()) {
+                            repository.upsertBatchFromCloud(
+                                cloudId = cb.id,
+                                incoming = BatchEntity(
+                                    cloudId = cb.id,
+                                    title = cb.title,
+                                    targetExam = cb.targetExam,
+                                    teacherName = cb.teacherName,
+                                    bannerColorHex = cb.bannerColorHex,
+                                    bannerSecondaryHex = cb.bannerSecondaryHex,
+                                    description = cb.description,
+                                    imageUrl = cb.imageUrl,
+                                    isKhazana = cb.khazana,
+                                    published = cb.published
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Real-time sync of Course Enrollments (Student sees own; Admin sees all!)
+        viewModelScope.launch {
+            val enrollFlow = if (isRuntimeAdmin) cloudRepo.observeAllEnrollmentsForAdmin()
+            else cloudRepo.observeMyEnrollments(currentUserId)
+            enrollFlow.catch { error ->
+                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fe == null && error is CancellationException) throw error
+            }.collect { cloudList ->
+                cloudList.forEach { ce ->
+                    if (ce.id.isNotBlank()) {
+                        repository.upsertEnrollment(
+                            CourseEnrollmentEntity(
+                                cloudId = ce.id,
+                                studentUid = ce.studentUid,
+                                studentName = ce.studentName,
+                                studentEmail = ce.studentEmail,
+                                batchCloudId = ce.batchCloudId,
+                                batchTitle = ce.batchTitle,
+                                blocked = ce.blocked,
+                                enrolledAt = ce.enrolledAt?.toDate()?.time ?: System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Real-time sync of Course Doubts
+        viewModelScope.launch {
+            cloudRepo.observeAllCourseDoubts()
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                }
+                .collect { cloudList ->
+                    cloudList.forEach { cd ->
+                        if (cd.id.isNotBlank()) {
+                            repository.saveCourseDoubt(
+                                CourseDoubtEntity(
+                                    cloudId = cd.id,
+                                    batchCloudId = cd.batchCloudId,
+                                    senderUid = cd.senderUid,
+                                    senderName = cd.senderName,
+                                    isTeacher = cd.teacher,
+                                    message = cd.message,
+                                    timestampLabel = cd.timestampLabel,
+                                    createdAt = cd.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+
+        // Real-time sync of Test Series, Series Tests & Questions
+        viewModelScope.launch {
+            cloudRepo.observePublishedTestSeries().collect { list ->
+                list.forEach { ts ->
+                    if (ts.id.isNotBlank()) {
+                        repository.upsertTestSeriesFromCloud(
+                            ts.id,
+                            TestSeriesEntity(
+                                cloudId = ts.id,
+                                title = ts.title,
+                                examTag = ts.examTag,
+                                description = ts.description,
+                                imageUrl = ts.imageUrl,
+                                linkedBatchCloudId = ts.linkedBatchCloudId,
+                                orderIndex = ts.orderIndex.toInt(),
+                                published = ts.published
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            cloudRepo.observePublishedSeriesTests().collect { list ->
+                list.forEach { st ->
+                    if (st.id.isNotBlank()) {
+                        repository.upsertSeriesTestFromCloud(
+                            st.id,
+                            SeriesTestEntity(
+                                cloudId = st.id,
+                                seriesCloudId = st.seriesCloudId,
+                                linkedBatchCloudId = st.linkedBatchCloudId,
+                                title = st.title,
+                                durationMin = st.durationMin.toInt(),
+                                marksPerCorrect = st.marksPerCorrect.toFloat(),
+                                negativeMarks = st.negativeMarks.toFloat(),
+                                published = st.published
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            cloudRepo.observeAllSeriesQuestions().collect { list ->
+                list.forEach { sq ->
+                    if (sq.id.isNotBlank()) {
+                        repository.upsertSeriesQuestionFromCloud(
+                            sq.id,
+                            SeriesQuestionEntity(
+                                cloudId = sq.id,
+                                testCloudId = sq.testCloudId,
+                                questionText = sq.questionText,
+                                optionA = sq.optionA,
+                                optionB = sq.optionB,
+                                optionC = sq.optionC,
+                                optionD = sq.optionD,
+                                correctIndex = sq.correctIndex.toInt().coerceIn(0, 3),
+                                explanation = sq.explanation,
+                                imageUrl = sq.imageUrl,
+                                orderIndex = sq.orderIndex.toInt()
+                            )
+                        )
                     }
                 }
             }
@@ -505,7 +706,15 @@ class MainViewModel(
                                     pdfUrl = cl.pdfUrl,
                                     defaultSpeed = cl.defaultSpeed.toFloat(),
                                     durationSec = cl.durationSec.toInt(),
-                                    isLive = cl.live
+                                    isLive = cl.live,
+                                    batchCloudId = cl.batchCloudId,
+                                    contentType = cl.contentType.ifBlank {
+                                        when {
+                                            cl.videoUrl.isBlank() && cl.youtubeId.isBlank() && cl.pdfUrl.isNotBlank() -> "PDF"
+                                            cl.pdfUrl.isBlank() -> "VIDEO"
+                                            else -> "VIDEO_PDF"
+                                        }
+                                    }
                                 )
                             )
                         }
@@ -758,6 +967,7 @@ class MainViewModel(
                     }
             }
         }
+        }
     }
 
     fun triggerConfetti() {
@@ -795,22 +1005,137 @@ class MainViewModel(
         showToast("Synced for $summary!")
     }
 
-    fun toggleBatchEnrollment(batch: BatchEntity) {
-        val currentLocal = enrolledBatchIds.value
-        val currentlyEnrolled = batch.isEnrolled || batch.id in currentLocal
-        val next = !currentlyEnrolled
+    // ONE-WAY Course Enrollment: once enrolled, students CANNOT unenroll! Only Admin can block/unblock.
+    fun enrollInCourse(batch: BatchEntity) {
+        val bCloudId = batch.cloudId.ifBlank { "local_batch_${batch.id}" }
+        val existing = enrollments.value.firstOrNull {
+            it.studentUid == currentUserId && it.batchCloudId == bCloudId
+        }
+        if (existing?.blocked == true) {
+            showToast("Access blocked by Admin. Contact support.")
+            return
+        }
+        if (batch.isEnrolled || batch.id in enrolledBatchIds.value || existing != null) {
+            openCourseStudy(batch)
+            return
+        }
         viewModelScope.launch {
-            repository.setBatchEnrolled(batch.id, next)
-            val updatedSet = (themePrefs.enrolledBatchIds.first() +
-                repository.batches.first().filter { it.isEnrolled }.map { it.id }.toSet()).toMutableSet()
-            if (next) updatedSet.add(batch.id) else updatedSet.remove(batch.id)
+            repository.setBatchEnrolled(batch.id, true)
+            val updatedSet = (themePrefs.enrolledBatchIds.first() + batch.id).toMutableSet()
             themePrefs.setEnrolledBatchIds(updatedSet)
-            cloudRepo.updateEnrolledBatches(updatedSet.sorted().joinToString(","))
-            if (next) {
-                triggerConfetti()
-                showToast("✓ Enrolled FREE in ${batch.title} (Saved permanently!)")
-            } else {
-                showToast("Unenrolled from ${batch.title}")
+            val enrollDocId = "${currentUserId}_$bCloudId".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+            repository.upsertEnrollment(
+                CourseEnrollmentEntity(
+                    cloudId = enrollDocId,
+                    studentUid = currentUserId,
+                    studentName = studentDisplayName.value.ifBlank { "Student" },
+                    studentEmail = authEmail.orEmpty(),
+                    batchCloudId = bCloudId,
+                    batchTitle = batch.title,
+                    blocked = false
+                )
+            )
+            if (!isTestingMode) {
+                cloudRepo.updateEnrolledBatches(updatedSet.sorted().joinToString(","))
+                cloudRepo.createCmsEnrollment(
+                    forcedDocId = enrollDocId,
+                    studentName = studentDisplayName.value.ifBlank { "Student" },
+                    studentEmail = authEmail.orEmpty(),
+                    batchCloudId = bCloudId,
+                    batchTitle = batch.title
+                )
+            }
+            triggerConfetti()
+            showToast("✓ Enrolled in ${batch.title}! Tap Study to start.")
+        }
+    }
+
+    fun isEnrollmentBlocked(batch: BatchEntity): Boolean {
+        val bCloudId = batch.cloudId.ifBlank { "local_batch_${batch.id}" }
+        return enrollments.value.any {
+            it.studentUid == currentUserId && it.batchCloudId == bCloudId && it.blocked
+        }
+    }
+
+    fun adminToggleBlockEnrollment(enrollment: CourseEnrollmentEntity, blocked: Boolean) {
+        viewModelScope.launch {
+            repository.setEnrollmentBlockedLocal(enrollment, blocked)
+            if (!isTestingMode && enrollment.cloudId.isNotBlank()) {
+                cloudRepo.adminSetEnrollmentBlocked(enrollment.cloudId, blocked)
+            }
+            showToast(if (blocked) "🚫 Blocked ${enrollment.studentName}" else "✓ Unblocked ${enrollment.studentName}")
+        }
+    }
+
+    fun openCourseStudy(batch: BatchEntity) {
+        if (isEnrollmentBlocked(batch) && !isRuntimeAdmin) {
+            showToast("Access blocked by Admin for ${batch.title}")
+            return
+        }
+        _activeCourseStudy.value = batch
+    }
+
+    fun closeCourseStudy() {
+        _activeCourseStudy.value = null
+    }
+
+    fun openFullScreenPdf(title: String, url: String) {
+        if (url.isBlank()) {
+            showToast("PDF link is empty")
+            return
+        }
+        _activeFullScreenPdf.value = FullScreenPdfRequest(title.ifBlank { "Document.pdf" }, url)
+    }
+
+    fun closeFullScreenPdf() {
+        _activeFullScreenPdf.value = null
+    }
+
+    fun setShowCurrentAffairs(show: Boolean) {
+        _showCurrentAffairsScreen.value = show
+    }
+
+    fun openSeriesTestRunner(test: SeriesTestEntity) {
+        _activeSeriesTestRunner.value = test
+    }
+
+    fun closeSeriesTestRunner() {
+        _activeSeriesTestRunner.value = null
+    }
+
+    fun sendCourseDoubt(batchCloudId: String, message: String, isTeacher: Boolean = false) {
+        val clean = message.trim()
+        if (clean.isEmpty() || batchCloudId.isBlank()) return
+        val now = System.currentTimeMillis()
+        val key = "$batchCloudId|$clean|$isTeacher"
+        if (key == lastDoubtSentKey && now - lastDoubtSentAt < 1500L) return
+        lastDoubtSentKey = key
+        lastDoubtSentAt = now
+
+        val sender = if (isTeacher) "Teacher / Admin" else studentDisplayName.value.ifBlank { "Student" }
+        val timeLabel = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(java.util.Date())
+        val preId = cloudRepo.newDocId("cms_course_doubts").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
+        viewModelScope.launch {
+            repository.saveCourseDoubt(
+                CourseDoubtEntity(
+                    cloudId = preId,
+                    batchCloudId = batchCloudId,
+                    senderUid = currentUserId,
+                    senderName = sender,
+                    isTeacher = isTeacher,
+                    message = clean,
+                    timestampLabel = timeLabel
+                )
+            )
+            if (!isTestingMode) {
+                cloudRepo.sendCmsCourseDoubt(
+                    forcedDocId = preId,
+                    batchCloudId = batchCloudId,
+                    senderName = sender,
+                    isTeacher = isTeacher,
+                    message = clean,
+                    timestampLabel = timeLabel
+                )
             }
         }
     }
@@ -877,8 +1202,14 @@ class MainViewModel(
         _activeOmrOverride.value = null
     }
 
-    // Video Player flow
+    // Video / Standalone PDF Player flow
     fun requestPlayLecture(lecture: LectureEntity) {
+        val isStandalonePdf = lecture.contentType == "PDF" ||
+            (lecture.videoUrl.isBlank() && lecture.youtubeId.isBlank() && lecture.pdfUrl.isNotBlank())
+        if (isStandalonePdf && lecture.pdfUrl.isNotBlank()) {
+            openFullScreenPdf(lecture.pdfTitle.ifBlank { lecture.title }, lecture.pdfUrl)
+            return
+        }
         _pendingLectureForSelector.value = lecture
     }
 
@@ -1390,11 +1721,34 @@ class MainViewModel(
         return arr.toString()
     }
 
-    // Admin Full CRUD
+    // Admin Full CRUD (Courses synced to Firestore)
     fun adminSaveBatch(batch: BatchEntity) {
         viewModelScope.launch {
-            repository.saveBatch(batch)
-            showToast(if (batch.id == 0L) "Batch added!" else "Batch updated!")
+            val prepared = if (batch.cloudId.isBlank()) {
+                val preId = cloudRepo.newDocId("cms_batches").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
+                batch.copy(cloudId = preId)
+            } else batch
+            val saved = repository.saveBatchWithId(prepared)
+            if (!isTestingMode) {
+                cloudRepo.saveCmsBatch(
+                    cloudId = saved.cloudId,
+                    title = saved.title,
+                    targetExam = saved.targetExam,
+                    teacherName = saved.teacherName,
+                    description = saved.description,
+                    bannerColorHex = saved.bannerColorHex,
+                    bannerSecondaryHex = saved.bannerSecondaryHex,
+                    imageUrl = saved.imageUrl,
+                    khazana = saved.isKhazana,
+                    published = saved.published
+                ).onSuccess {
+                    showToast(if (batch.id == 0L) "✓ Course published to Cloud!" else "✓ Course updated!")
+                }.onFailure {
+                    showToast("Course saved locally (Cloud needs admin Google login)")
+                }
+            } else {
+                showToast(if (batch.id == 0L) "✓ Course saved (Test Mode)" else "✓ Course updated (Test Mode)")
+            }
             refreshBackupPreview()
         }
     }
@@ -1402,14 +1756,17 @@ class MainViewModel(
     fun adminDeleteBatch(batch: BatchEntity) {
         viewModelScope.launch {
             repository.deleteBatch(batch)
-            showToast("Batch deleted")
+            if (!isTestingMode && batch.cloudId.isNotBlank()) {
+                cloudRepo.deleteCmsBatch(batch.cloudId)
+            }
+            showToast("Course deleted")
             refreshBackupPreview()
         }
     }
 
     fun adminSaveLecture(lecture: LectureEntity, alsoAddFreePdfToLibrary: Boolean = false, onDone: (Boolean) -> Unit = {}) {
         val now = System.currentTimeMillis()
-        val dedupeKey = "${lecture.id}|${lecture.batchId}|${lecture.title.trim()}|${lecture.videoUrl.trim()}"
+        val dedupeKey = "${lecture.id}|${lecture.batchId}|${lecture.title.trim()}|${lecture.videoUrl.trim()}|${lecture.pdfUrl.trim()}"
         if (lecture.id == 0L && dedupeKey == lastLectureSaveKey && now - lastLectureSaveAt < 2000L) {
             onDone(true)
             return
@@ -1418,7 +1775,6 @@ class MainViewModel(
         lastLectureSaveAt = now
 
         viewModelScope.launch {
-            // Pre-allocate cloudId BEFORE saving locally so Firestore echo updates the same row
             val prepared = if (lecture.cloudId.isBlank()) {
                 val preId = cloudRepo.newDocId("cms_lectures")
                     .ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
@@ -1432,7 +1788,7 @@ class MainViewModel(
                     PdfResourceEntity(
                         title = saved.pdfTitle.ifBlank { saved.title },
                         subject = saved.chapterName.ifBlank { "Free Notes" },
-                        examTag = if (saved.batchId == 0L) "FREE OPEN" else "COURSE PDF",
+                        examTag = if (saved.batchId == 0L && saved.batchCloudId.isBlank()) "FREE OPEN" else "COURSE PDF",
                         pages = 12,
                         isDownloaded = false,
                         isAudioAvailable = false,
@@ -1440,27 +1796,33 @@ class MainViewModel(
                     )
                 )
             }
-            val syncRes = cloudRepo.saveCmsLecture(
-                cloudId = saved.cloudId,
-                batchId = saved.batchId,
-                chapterName = saved.chapterName,
-                title = saved.title,
-                teacherName = saved.teacherName,
-                videoUrl = saved.videoUrl,
-                youtubeId = saved.youtubeId,
-                pdfTitle = saved.pdfTitle,
-                pdfUrl = saved.pdfUrl,
-                defaultSpeed = saved.defaultSpeed,
-                durationSec = saved.durationSec,
-                live = saved.isLive,
-                published = true
-            )
-            syncRes.onSuccess {
-                val scopeLabel = if (saved.batchId == 0L) "Free Open" else "Course"
-                showToast("✓ $scopeLabel content synced to Cloud!")
-            }.onFailure { err ->
-                Log.w("MainViewModel", "Cloud lecture sync failed", err)
-                showToast("Saved locally (Cloud sync error: ${err.message?.take(42) ?: "Check admin login"})")
+            if (!isTestingMode) {
+                val syncRes = cloudRepo.saveCmsLecture(
+                    cloudId = saved.cloudId,
+                    batchId = saved.batchId,
+                    chapterName = saved.chapterName,
+                    title = saved.title,
+                    teacherName = saved.teacherName,
+                    videoUrl = saved.videoUrl,
+                    youtubeId = saved.youtubeId,
+                    pdfTitle = saved.pdfTitle,
+                    pdfUrl = saved.pdfUrl,
+                    defaultSpeed = saved.defaultSpeed,
+                    durationSec = saved.durationSec,
+                    live = saved.isLive,
+                    published = true,
+                    batchCloudId = saved.batchCloudId,
+                    contentType = saved.contentType
+                )
+                syncRes.onSuccess {
+                    val scopeLabel = if (saved.batchId == 0L && saved.batchCloudId.isBlank()) "Free Open" else "Course"
+                    showToast("✓ $scopeLabel content synced to Cloud!")
+                }.onFailure { err ->
+                    Log.w("MainViewModel", "Cloud lecture sync failed", err)
+                    showToast("Saved locally (Cloud sync error: ${err.message?.take(42) ?: "Check admin login"})")
+                }
+            } else {
+                showToast("✓ Content saved (Test Mode)")
             }
             refreshBackupPreview()
             onDone(true)
@@ -1470,11 +1832,193 @@ class MainViewModel(
     fun adminDeleteLecture(lecture: LectureEntity) {
         viewModelScope.launch {
             repository.deleteLecture(lecture)
-            if (lecture.cloudId.isNotBlank()) {
+            if (!isTestingMode && lecture.cloudId.isNotBlank()) {
                 cloudRepo.deleteCmsLecture(lecture.cloudId)
             }
-            showToast("Lecture deleted")
+            showToast("Content deleted")
             refreshBackupPreview()
+        }
+    }
+
+    // Admin Test Series + Tests + Questions (Manual & JSON Bulk Import)
+    fun adminSaveTestSeries(series: TestSeriesEntity) {
+        viewModelScope.launch {
+            val prepared = if (series.cloudId.isBlank()) {
+                series.copy(cloudId = cloudRepo.newDocId("cms_test_series").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else series
+            val saved = repository.saveTestSeries(prepared)
+            if (!isTestingMode) {
+                cloudRepo.saveCmsTestSeries(
+                    cloudId = saved.cloudId,
+                    title = saved.title,
+                    examTag = saved.examTag,
+                    description = saved.description,
+                    imageUrl = saved.imageUrl,
+                    linkedBatchCloudId = saved.linkedBatchCloudId,
+                    orderIndex = saved.orderIndex,
+                    published = saved.published
+                ).onSuccess {
+                    showToast("✓ Test Series synced to Cloud!")
+                }.onFailure {
+                    showToast("Saved locally (Cloud needs admin Google login)")
+                }
+            } else {
+                showToast("✓ Test Series saved (Test Mode)")
+            }
+        }
+    }
+
+    fun adminDeleteTestSeries(series: TestSeriesEntity) {
+        viewModelScope.launch {
+            repository.deleteTestSeries(series)
+            if (!isTestingMode && series.cloudId.isNotBlank()) cloudRepo.deleteCmsTestSeries(series.cloudId)
+            showToast("Test Series deleted")
+        }
+    }
+
+    fun adminSaveSeriesTest(test: SeriesTestEntity) {
+        viewModelScope.launch {
+            val prepared = if (test.cloudId.isBlank()) {
+                test.copy(cloudId = cloudRepo.newDocId("cms_series_tests").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else test
+            val saved = repository.saveSeriesTest(prepared)
+            if (!isTestingMode) {
+                cloudRepo.saveCmsSeriesTest(
+                    cloudId = saved.cloudId,
+                    seriesCloudId = saved.seriesCloudId,
+                    linkedBatchCloudId = saved.linkedBatchCloudId,
+                    title = saved.title,
+                    durationMin = saved.durationMin,
+                    marksPerCorrect = saved.marksPerCorrect,
+                    negativeMarks = saved.negativeMarks,
+                    published = saved.published
+                ).onSuccess {
+                    showToast("✓ Test saved & synced!")
+                }.onFailure {
+                    showToast("Test saved locally (Cloud needs admin Google login)")
+                }
+            } else {
+                showToast("✓ Test saved (Test Mode)")
+            }
+        }
+    }
+
+    fun adminDeleteSeriesTest(test: SeriesTestEntity) {
+        viewModelScope.launch {
+            repository.deleteSeriesTest(test)
+            if (!isTestingMode && test.cloudId.isNotBlank()) cloudRepo.deleteCmsSeriesTest(test.cloudId)
+            showToast("Test deleted")
+        }
+    }
+
+    fun adminSaveSeriesQuestion(q: SeriesQuestionEntity) {
+        viewModelScope.launch {
+            val prepared = if (q.cloudId.isBlank()) {
+                q.copy(cloudId = cloudRepo.newDocId("cms_series_questions").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
+            } else q
+            val saved = repository.saveSeriesQuestion(prepared)
+            if (!isTestingMode) {
+                cloudRepo.saveCmsSeriesQuestion(
+                    cloudId = saved.cloudId,
+                    testCloudId = saved.testCloudId,
+                    questionText = saved.questionText,
+                    optionA = saved.optionA,
+                    optionB = saved.optionB,
+                    optionC = saved.optionC,
+                    optionD = saved.optionD,
+                    correctIndex = saved.correctIndex,
+                    explanation = saved.explanation,
+                    imageUrl = saved.imageUrl,
+                    orderIndex = saved.orderIndex
+                ).onSuccess {
+                    showToast("✓ Question synced!")
+                }.onFailure {
+                    showToast("Saved locally (Cloud needs admin Google login)")
+                }
+            } else {
+                showToast("✓ Question saved (Test Mode)")
+            }
+        }
+    }
+
+    fun adminDeleteSeriesQuestion(q: SeriesQuestionEntity) {
+        viewModelScope.launch {
+            repository.deleteSeriesQuestion(q)
+            if (!isTestingMode && q.cloudId.isNotBlank()) cloudRepo.deleteCmsSeriesQuestion(q.cloudId)
+            showToast("Question removed")
+        }
+    }
+
+    fun adminBulkImportQuestionsJson(testCloudId: String, rawJson: String, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching {
+                val arr = JSONArray(rawJson.trim())
+                var count = 0
+                val existingCount = seriesQuestionsList.value.count { it.testCloudId == testCloudId }
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val qText = o.optString("question", o.optString("questionText", "")).trim()
+                    if (qText.isBlank()) continue
+                    val optsArr = o.optJSONArray("options")
+                    val optA = if (optsArr != null && optsArr.length() > 0) optsArr.optString(0) else o.optString("optionA", o.optString("a", ""))
+                    val optB = if (optsArr != null && optsArr.length() > 1) optsArr.optString(1) else o.optString("optionB", o.optString("b", ""))
+                    val optC = if (optsArr != null && optsArr.length() > 2) optsArr.optString(2) else o.optString("optionC", o.optString("c", ""))
+                    val optD = if (optsArr != null && optsArr.length() > 3) optsArr.optString(3) else o.optString("optionD", o.optString("d", ""))
+                    val rawCorrect = o.opt("correctIndex") ?: o.opt("answer") ?: 0
+                    val correctIdx = when (rawCorrect) {
+                        is Number -> rawCorrect.toInt().coerceIn(0, 3)
+                        is String -> when (rawCorrect.trim().uppercase()) {
+                            "A", "0" -> 0
+                            "B", "1" -> 1
+                            "C", "2" -> 2
+                            "D", "3" -> 3
+                            else -> 0
+                        }
+                        else -> 0
+                    }
+                    val exp = o.optString("explanation", "")
+                    val preId = cloudRepo.newDocId("cms_series_questions").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
+                    val entity = SeriesQuestionEntity(
+                        cloudId = preId,
+                        testCloudId = testCloudId,
+                        questionText = qText,
+                        optionA = optA,
+                        optionB = optB,
+                        optionC = optC,
+                        optionD = optD,
+                        correctIndex = correctIdx,
+                        explanation = exp,
+                        orderIndex = existingCount + count
+                    )
+                    val saved = repository.saveSeriesQuestion(entity)
+                    if (!isTestingMode) {
+                        cloudRepo.saveCmsSeriesQuestion(
+                            cloudId = saved.cloudId,
+                            testCloudId = saved.testCloudId,
+                            questionText = saved.questionText,
+                            optionA = saved.optionA,
+                            optionB = saved.optionB,
+                            optionC = saved.optionC,
+                            optionD = saved.optionD,
+                            correctIndex = saved.correctIndex,
+                            explanation = saved.explanation,
+                            imageUrl = saved.imageUrl,
+                            orderIndex = saved.orderIndex
+                        )
+                    }
+                    count++
+                }
+                count
+            }
+            res.onSuccess { count ->
+                val msg = "✓ Imported $count questions!"
+                showToast(msg)
+                onResult(msg)
+            }.onFailure { err ->
+                val msg = "JSON error: ${err.localizedMessage?.take(60)}"
+                showToast(msg)
+                onResult(msg)
+            }
         }
     }
 
@@ -1674,6 +2218,34 @@ class MainViewModel(
             repository.restoreDefault50Slides()
             triggerConfetti()
             showToast("All 50 authentic Rajasthan GK slides restored!")
+        }
+    }
+
+    fun adminSyncAll50SlidesToCloud() {
+        if (isTestingMode) {
+            showToast("Google Admin Login required to push slides to Firestore.")
+            return
+        }
+        viewModelScope.launch {
+            val slides = rajasthanSlides.value.ifEmpty { RajasthanFactsSeed.all50Slides() }
+            var ok = 0
+            slides.forEachIndexed { idx, s ->
+                val cid = s.cloudId.ifBlank { "raj_slide_${idx + 1}" }
+                val prepared = s.copy(cloudId = cid, orderIndex = idx)
+                repository.saveRajasthanSlide(prepared)
+                val res = cloudRepo.saveCmsRajSlide(
+                    cloudId = cid,
+                    title = prepared.title,
+                    factText = prepared.factText,
+                    category = prepared.category,
+                    statBadge = prepared.statBadge,
+                    imageSlot = prepared.imageSlot,
+                    imageUrl = prepared.imageUrl,
+                    orderIndex = idx
+                )
+                if (res.isSuccess) ok++
+            }
+            showToast("✓ Synced $ok / ${slides.size} Rajasthan slides to Firebase Cloud!")
         }
     }
 

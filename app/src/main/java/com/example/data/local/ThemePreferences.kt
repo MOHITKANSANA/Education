@@ -22,6 +22,7 @@ class ThemePreferences(private val context: Context) {
     private val enrolledBatchIdsKey = stringPreferencesKey("enrolled_batch_ids_csv")
     private val customCourseLectureIdsKey = stringPreferencesKey("custom_course_lecture_ids_csv")
     private val savedTricksJsonKey = stringPreferencesKey("saved_ai_tricks_json")
+    private val testLoginNameKey = stringPreferencesKey("test_login_name")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[themeKey] ?: AppThemeMode.DARK.name
@@ -66,6 +67,10 @@ class ThemePreferences(private val context: Context) {
 
     val savedTricksJson: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[savedTricksJsonKey] ?: "[]"
+    }
+
+    val testLoginName: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[testLoginNameKey] ?: ""
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
@@ -117,6 +122,13 @@ class ThemePreferences(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs.remove(cachedUserNameKey)
             prefs.remove(cachedUserPhotoKey)
+        }
+    }
+
+    suspend fun setTestLoginName(name: String) {
+        context.dataStore.edit { prefs ->
+            if (name.isBlank()) prefs.remove(testLoginNameKey)
+            else prefs[testLoginNameKey] = name.trim()
         }
     }
 }

@@ -20,9 +20,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +67,7 @@ import kotlin.math.sin
 fun AuthSignUpScreen(
     firebaseReady: Boolean = true,
     onAuthSuccess: (FirebaseUser) -> Unit,
+    onTestLogin: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -407,6 +414,100 @@ fun AuthSignUpScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.subtleText
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Testing / Admin Quick Login Card (Name + Password: Learnx27)
+            var testName by remember { mutableStateOf("") }
+            var testPassword by remember { mutableStateOf("") }
+            var showTestPw by remember { mutableStateOf(false) }
+            var testLoginErr by remember { mutableStateOf<String?>(null) }
+
+            GlassCard(
+                cornerRadius = 22.dp,
+                borderColor = SaffronGold.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.Key, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Test / Admin Login",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = WarmGold
+                        )
+                    }
+                    Text(
+                        text = "सिर्फ टेस्टिंग व एडमिन चेक के लिए (अपना नाम और पासवर्ड डालें)",
+                        fontFamily = DevanagariFontFamily,
+                        fontSize = 11.5.sp,
+                        color = ext.subtleText,
+                        textAlign = TextAlign.Center
+                    )
+                    OutlinedTextField(
+                        value = testName,
+                        onValueChange = { testName = it; testLoginErr = null },
+                        label = { Text("Your Name") },
+                        leadingIcon = { Icon(Icons.Filled.Person, null, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = testPassword,
+                        onValueChange = { testPassword = it; testLoginErr = null },
+                        label = { Text("Testing Password") },
+                        leadingIcon = { Icon(Icons.Filled.Key, null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            IconButton(onClick = { showTestPw = !showTestPw }) {
+                                Icon(
+                                    if (showTestPw) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = "Toggle password visibility"
+                                )
+                            }
+                        },
+                        visualTransformation = if (showTestPw) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!testLoginErr.isNullOrBlank()) {
+                        Text(
+                            text = testLoginErr.orEmpty(),
+                            color = RoseAlert,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val cleanName = testName.trim()
+                            when {
+                                cleanName.isEmpty() -> testLoginErr = "Please enter your name."
+                                testPassword.trim() != "Learnx27" -> testLoginErr = "Incorrect password."
+                                else -> {
+                                    testLoginErr = null
+                                    onTestLogin(cleanName)
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SaffronGold,
+                            contentColor = Color(0xFF1F1200)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Enter App (Testing)", fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }

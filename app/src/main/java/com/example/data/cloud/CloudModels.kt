@@ -82,6 +82,8 @@ data class CloudLecture(
     @DocumentId val id: String = "",
     val ownerUid: String = "",
     val batchId: Long = 1L,
+    val batchCloudId: String = "",
+    val contentType: String = "VIDEO_PDF",
     val chapterName: String = "",
     val title: String = "",
     val teacherName: String = "",
@@ -226,4 +228,100 @@ data class CloudMainsScorecard(
     val modelAnswer: String = "",
     val markedImageDataUri: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudBatch(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val title: String = "",
+    val targetExam: String = "RPSC RAS",
+    val teacherName: String = "Expert Faculty",
+    val description: String = "",
+    val bannerColorHex: String = "#6C3DF5",
+    val bannerSecondaryHex: String = "#1D1142",
+    val imageUrl: String = "",
+    val khazana: Boolean = false,
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudEnrollment(
+    @DocumentId val id: String = "",
+    val studentUid: String = "",
+    val studentName: String = "",
+    val studentEmail: String = "",
+    val batchCloudId: String = "",
+    val batchTitle: String = "",
+    val blocked: Boolean = false,
+    @ServerTimestamp val enrolledAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudCourseDoubt(
+    @DocumentId val id: String = "",
+    val batchCloudId: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val teacher: Boolean = false,
+    val message: String = "",
+    val timestampLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudTestSeries(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val title: String = "",
+    val examTag: String = "RPSC RAS",
+    val description: String = "",
+    val imageUrl: String = "",
+    val linkedBatchCloudId: String = "",
+    val orderIndex: Long = 0L,
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudSeriesTest(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val seriesCloudId: String = "",
+    val linkedBatchCloudId: String = "",
+    val title: String = "",
+    val durationMin: Long = 30L,
+    val marksPerCorrect: Double = 2.0,
+    val negativeMarks: Double = 0.66,
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudSeriesQuestion(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val testCloudId: String = "",
+    val questionText: String = "",
+    val optionA: String = "",
+    val optionB: String = "",
+    val optionC: String = "",
+    val optionD: String = "",
+    val correctIndex: Long = 0L,
+    val explanation: String = "",
+    val imageUrl: String = "",
+    val orderIndex: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
 )

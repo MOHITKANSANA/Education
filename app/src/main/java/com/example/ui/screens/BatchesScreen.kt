@@ -1,13 +1,15 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,67 +21,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BatchEntity
+import com.example.data.local.CourseEnrollmentEntity
 import com.example.data.local.LectureEntity
 import com.example.ui.components.GlassCard
+import com.example.ui.components.SmartImage
 import com.example.ui.theme.*
+import com.example.util.GoogleDriveUtils
+import com.example.util.ImageDataUtils
 import com.example.util.YouTubeUtils
 
+/**
+ * Clean, fast Courses-Only page:
+ * - Zero lecture lists dumped underneath (prevents hang!)
+ * - Once enrolled -> shows "Study →" button (NO self-unenroll!)
+ * - Admin can block/unblock enrolled students from Admin Panel
+ * - Admin gets quick "+ Course" & "+ Content" buttons (Video / Video+PDF / PDF, NO manual Duration input!)
+ */
 @Composable
 fun BatchesScreen(
     batches: List<BatchEntity>,
-    lectures: List<LectureEntity>,
+    enrollments: List<CourseEnrollmentEntity> = emptyList(),
     enrolledBatchIds: Set<Long> = emptySet(),
-    onSelectLecture: (LectureEntity) -> Unit,
-    onToggleEnroll: (BatchEntity) -> Unit = {},
+    currentUid: String = "",
     isAdmin: Boolean = false,
+    onEnrollCourse: (BatchEntity) -> Unit,
+    onOpenCourseStudy: (BatchEntity) -> Unit,
     onOpenAdminCms: () -> Unit = {},
     onSaveBatch: (BatchEntity) -> Unit = {},
     onDeleteBatch: (BatchEntity) -> Unit = {},
-    onSaveLecture: (LectureEntity, Boolean) -> Unit = { _, _ -> },
-    onDeleteLecture: (LectureEntity) -> Unit = {}
+    onSaveLecture: (LectureEntity, Boolean) -> Unit = { _, _ -> }
 ) {
-    var filterTab by remember { mutableStateOf("All") }
-    var selectedBatchId by remember { mutableStateOf<Long?>(null) }
-    var editingBatch by remember { mutableStateOf<Pair<Boolean, BatchEntity?>?>(null) }
-    var editingLecture by remember { mutableStateOf<Triple<Boolean, Long, LectureEntity?>?>(null) }
     val ext = LocalSuperEduColors.current
+    var searchQuery by remember { mutableStateOf("") }
+    var showCreateCourseDialog by remember { mutableStateOf(false) }
+    var showAddContentDialog by remember { mutableStateOf(false) }
 
-    val enrolledBatches = remember(batches, enrolledBatchIds) {
-        batches.filter { it.isEnrolled || it.id in enrolledBatchIds }
-    }
-    val freeOpenLectures = remember(lectures) {
-        lectures.filter { it.batchId == 0L }
-    }
-
-    val displayedBatches = remember(batches, filterTab, enrolledBatchIds) {
-        when (filterTab) {
-            "Enrolled" -> batches.filter { it.isEnrolled || it.id in enrolledBatchIds }
-            "Khazana" -> batches.filter { it.isKhazana }
-            "Live" -> batches.filter { b -> lectures.any { it.batchId == b.id && it.isLive } }
-            "Free Open" -> emptyList()
-            else -> batches
-        }
-    }
-
-    val displayedLectures = remember(lectures, selectedBatchId, filterTab, enrolledBatchIds) {
-        lectures.filter { l ->
-            when {
-                selectedBatchId != null -> l.batchId == selectedBatchId
-                filterTab == "Free Open" -> l.batchId == 0L
-                filterTab == "Enrolled" -> {
-                    val eIds = batches.filter { it.isEnrolled || it.id in enrolledBatchIds }.map { it.id }.toSet()
-                    l.batchId in eIds || l.batchId == 0L
-                }
-                filterTab == "Live" -> l.isLive
-                filterTab == "Khazana" -> batches.find { it.id == l.batchId }?.isKhazana == true
-                else -> true
-            }
+    val filteredBatches = remember(batches, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) batches
+        else batches.filter {
+            it.title.contains(q, true) ||
+                it.targetExam.contains(q, true) ||
+                it.teacherName.contains(q, true)
         }
     }
 
@@ -90,12 +81,11 @@ fun BatchesScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Colorful Header Banner
+        // Vibrant Header Banner
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = Color.Transparent,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -103,89 +93,69 @@ fun BatchesScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF1E3A8A), Color(0xFF6D28D9), Color(0xFFBE185D))
+                                listOf(Color(0xFF1E3A8A), Color(0xFF4F46E5), Color(0xFF0E7490))
                             )
                         )
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("🎓 My Batches & Free Content", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "100% Free • YouTube + Clean Google Drive PDF • Saved Forever",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFEF08A)
+                                text = "My Courses",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${batches.size} Active Courses • Enroll once, Study forever",
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.88f)
                             )
                         }
                         if (isAdmin) {
                             IconButton(
                                 onClick = onOpenAdminCms,
-                                modifier = Modifier.testTag("batches_open_admin_cms_btn")
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                                    .testTag("courses_open_admin_btn")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(SaffronGold),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Filled.AdminPanelSettings,
-                                        contentDescription = "Open Admin CMS",
-                                        tint = Color(0xFF1F1200),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Icon(Icons.Filled.AdminPanelSettings, contentDescription = "Admin CMS", tint = SaffronGold)
                             }
                         }
                     }
 
+                    // Admin quick action buttons
                     if (isAdmin) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { editingBatch = true to null },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SaffronGold,
-                                    contentColor = Color(0xFF1F1200)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("admin_add_batch_inline_btn")
+                                onClick = { showCreateCourseDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).testTag("admin_add_course_quick_btn")
                             ) {
-                                Icon(Icons.Filled.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("+ New Course", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+                                Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("+ Course", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             Button(
-                                onClick = {
-                                    val defaultTarget = selectedBatchId ?: 0L // 0L = Free without course!
-                                    editingLecture = Triple(true, defaultTarget, null)
-                                },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = EmeraldNeon,
-                                    contentColor = Color(0xFF052E16)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1.15f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("admin_add_content_inline_btn")
+                                onClick = { showAddContentDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).testTag("admin_add_content_quick_btn")
                             ) {
-                                Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("+ Video / PDF", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+                                Icon(Icons.Filled.VideoCall, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("+ Content", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }
@@ -193,747 +163,435 @@ fun BatchesScreen(
             }
         }
 
-        // Persistent "My Enrolled Study" Quick Strip
-        if (enrolledBatches.isNotEmpty() && selectedBatchId == null && filterTab == "All") {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "📌 My Enrolled Study (${enrolledBatches.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = EmeraldNeon
-                        )
-                        Text("Saved Forever ✓", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        enrolledBatches.forEach { batch ->
-                            val cnt = lectures.count { it.batchId == batch.id }
-                            Surface(
-                                onClick = { selectedBatchId = batch.id },
-                                shape = RoundedCornerShape(18.dp),
-                                color = Color.Transparent,
-                                border = BorderStroke(1.5.dp, EmeraldNeon.copy(alpha = 0.7f)),
-                                modifier = Modifier.width(210.dp).testTag("enrolled_quick_${batch.id}")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0F766E))))
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text("✓ ENROLLED", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF6EE7B7))
-                                    Text(batch.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("$cnt Videos/PDFs • Tap to Study →", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Filter Chips
+        // Search Bar
         item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("All", "Enrolled", "Free Open", "Live", "Khazana").forEach { tab ->
-                    val active = filterTab == tab
-                    val label = when (tab) {
-                        "Enrolled" -> "Enrolled (${enrolledBatches.size})"
-                        "Free Open" -> "Free Open (${freeOpenLectures.size})"
-                        else -> tab
-                    }
-                    FilterChip(
-                        selected = active,
-                        onClick = {
-                            filterTab = tab
-                            selectedBatchId = null
-                        },
-                        label = { Text(label, fontWeight = FontWeight.SemiBold) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (tab == "Free Open") EmeraldNeon else RoyalBlue,
-                            selectedLabelColor = if (tab == "Free Open") Color(0xFF052E16) else Color.White
-                        ),
-                        modifier = Modifier.testTag("batch_filter_${tab.lowercase().replace(" ", "_")}")
-                    )
-                }
-            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search course, exam or teacher...") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("courses_search_input")
+            )
         }
 
-        // Batch Cards
-        items(displayedBatches, key = { it.id }) { batch ->
-            val batchLectures = lectures.filter { it.batchId == batch.id }
-            val completedCount = batchLectures.count { it.isCompleted }
-            val progress = if (batchLectures.isEmpty()) 0f else completedCount.toFloat() / batchLectures.size
-            val c1 = parseHexColor(batch.bannerColorHex, RoyalBlue)
-            val c2 = parseHexColor(batch.bannerSecondaryHex, DeepIndigo)
-            val isExpanded = selectedBatchId == batch.id
-            val isEnrolled = batch.isEnrolled || batch.id in enrolledBatchIds
-
-            GlassCard(
-                cornerRadius = 20.dp,
-                borderColor = if (isExpanded) SaffronGold else if (isEnrolled) EmeraldNeon.copy(alpha = 0.65f) else ext.glassBorder,
-                onClick = { selectedBatchId = if (isExpanded) null else batch.id },
-                modifier = Modifier.fillMaxWidth().testTag("batch_card_${batch.id}")
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(c1, c2)))
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
-                                    Text(batch.targetExam, style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                                }
-                                Surface(shape = RoundedCornerShape(50), color = EmeraldNeon) {
-                                    Text("FREE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF052E16), fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
-                                }
-                                if (batch.isKhazana) {
-                                    Surface(shape = RoundedCornerShape(50), color = WarmGold) {
-                                        Text("KHAZANA", style = MaterialTheme.typography.labelSmall, color = Color(0xFF1F1200), fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
-                                    }
-                                }
-                            }
-                            Text(batch.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text("By ${batch.teacherName}", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isAdmin) {
-                                IconButton(
-                                    onClick = { editingBatch = true to batch },
-                                    modifier = Modifier.testTag("admin_edit_batch_${batch.id}")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.24f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Edit,
-                                            contentDescription = "Edit Course",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            Icon(
-                                if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = "Expand batch",
-                                tint = Color.White
-                            )
-                        }
-                    }
-                }
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(batch.description, style = MaterialTheme.typography.bodySmall, color = ext.subtleText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Batch Progress: $completedCount/${batchLectures.size} completed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onBackground)
-                        Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, fontWeight = FontWeight.Bold)
-                    }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                        color = EmeraldNeon,
-                        trackColor = ext.glassBorder
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            if (isEnrolled) "✓ Enrolled (Saved Permanently)" else "100% FREE — enroll once, study anytime",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isEnrolled) EmeraldNeon else ext.subtleText,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = { onToggleEnroll(batch) },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isEnrolled) EmeraldNeon.copy(alpha = 0.2f) else EmeraldNeon,
-                                contentColor = if (isEnrolled) EmeraldNeon else Color(0xFF052E16)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("enroll_batch_${batch.id}")
-                        ) {
-                            Icon(
-                                if (isEnrolled) Icons.Filled.CheckCircle else Icons.Filled.AddTask,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(if (isEnrolled) "Enrolled ✓" else "Enroll Free", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                    }
-                    if (isAdmin && isExpanded) {
-                        OutlinedButton(
-                            onClick = { editingLecture = Triple(true, batch.id, null) },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("admin_add_lecture_batch_${batch.id}")
-                        ) {
-                            Icon(Icons.Filled.AddCircle, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Admin: Add Video / PDF in this Course", color = SaffronGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Lectures & Free Content Section Header
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                val heading = when {
-                    selectedBatchId != null -> "Course Videos & PDFs"
-                    filterTab == "Free Open" -> "🆓 Free Open Classes & PDFs"
-                    filterTab == "Enrolled" -> "My Enrolled Study Content"
-                    else -> "All Videos, PDFs & Free Classes"
-                }
-                Text(text = heading, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (selectedBatchId != null) {
-                    TextButton(onClick = { selectedBatchId = null }) { Text("Show All") }
-                }
-            }
-        }
-
-        if (displayedLectures.isEmpty()) {
+        if (filteredBatches.isEmpty()) {
             item {
-                GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.fillMaxWidth().padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = ext.subtleText, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Filled.School, null, tint = ElectricCyan, modifier = Modifier.size(44.dp))
+                        Text("No courses added yet", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
-                            if (isAdmin) "Abhi yahan koi Video/PDF nahi hai. Upar '+ Video / PDF' dabayein!" else "No content in this filter yet.",
-                            fontFamily = DevanagariFontFamily,
+                            text = if (isAdmin) "Tap '+ Course' above or open Admin Panel to publish courses." else "New courses published by Admin will appear here automatically.",
+                            fontSize = 12.sp,
                             color = ext.subtleText
                         )
                     }
                 }
             }
         } else {
-            items(displayedLectures, key = { it.id }) { lecture ->
-                val isFreeOpen = lecture.batchId == 0L
-                val hasVideo = lecture.youtubeId.isNotBlank() || lecture.videoUrl.isNotBlank()
-                val hasPdf = lecture.pdfUrl.isNotBlank()
-                GlassCard(
-                    cornerRadius = 18.dp,
-                    borderColor = if (isFreeOpen) EmeraldNeon.copy(alpha = 0.45f) else ext.glassBorder,
-                    onClick = { onSelectLecture(lecture) },
-                    modifier = Modifier.fillMaxWidth().testTag("lecture_card_${lecture.id}")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    when {
-                                        lecture.isLive -> Brush.linearGradient(listOf(RoseAlert, AmberFire))
-                                        !hasVideo && hasPdf -> Brush.linearGradient(listOf(Color(0xFF0E7490), Color(0xFF10B981)))
-                                        isFreeOpen -> Brush.linearGradient(listOf(Color(0xFF059669), Color(0xFF06B6D4)))
-                                        else -> Brush.linearGradient(listOf(RoyalBlue, CyberViolet))
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                when {
-                                    lecture.isCompleted -> Icons.Filled.CheckCircle
-                                    !hasVideo && hasPdf -> Icons.Filled.PictureAsPdf
-                                    else -> Icons.Filled.PlayArrow
-                                },
-                                contentDescription = "Open Content",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (lecture.isLive) {
-                                    Surface(shape = RoundedCornerShape(50), color = RoseAlert) {
-                                        Text("LIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                    }
-                                }
-                                if (isFreeOpen) {
-                                    Surface(shape = RoundedCornerShape(50), color = EmeraldNeon) {
-                                        Text("FREE OPEN", fontSize = 9.sp, color = Color(0xFF052E16), fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                                    }
-                                }
-                                Text(
-                                    lecture.chapterName,
-                                    fontFamily = DevanagariFontFamily,
-                                    fontSize = 11.sp,
-                                    color = ElectricCyan,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                lecture.title,
-                                fontFamily = DevanagariFontFamily,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "${lecture.teacherName} • ${YouTubeUtils.formatTimestamp(lecture.durationSec)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.subtleText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (hasVideo) {
-                                    Surface(shape = RoundedCornerShape(6.dp), color = RoseAlert.copy(alpha = 0.16f)) {
-                                        Text("YT", style = MaterialTheme.typography.labelSmall, color = RoseAlert, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                                    }
-                                }
-                                if (hasPdf) {
-                                    Surface(shape = RoundedCornerShape(6.dp), color = ElectricCyan.copy(alpha = 0.16f)) {
-                                        Text("PDF", style = MaterialTheme.typography.labelSmall, color = ElectricCyan, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                                    }
-                                }
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Surface(shape = RoundedCornerShape(10.dp), color = EmeraldNeon.copy(alpha = 0.15f)) {
-                                Text(
-                                    "${lecture.defaultSpeed}x",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EmeraldNeon,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                            }
-                            if (isAdmin) {
-                                IconButton(
-                                    onClick = { editingLecture = Triple(true, lecture.batchId, lecture) },
-                                    modifier = Modifier.testTag("admin_edit_lecture_${lecture.id}")
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Edit,
-                                        contentDescription = "Edit Content",
-                                        tint = SaffronGold,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+            items(filteredBatches, key = { it.cloudId.ifBlank { "batch_${it.id}" } }) { batch ->
+                val bCloudId = batch.cloudId.ifBlank { "local_batch_${batch.id}" }
+                val userEnrollment = enrollments.firstOrNull {
+                    (it.studentUid == currentUid || currentUid.isBlank()) &&
+                        (it.batchCloudId == bCloudId || (batch.cloudId.isBlank() && it.batchCloudId == "local_batch_${batch.id}"))
                 }
+                val isBlocked = userEnrollment?.blocked == true
+                val isEnrolled = userEnrollment != null || batch.id in enrolledBatchIds
+
+                CourseCard(
+                    batch = batch,
+                    isEnrolled = isEnrolled,
+                    isBlocked = isBlocked,
+                    isAdmin = isAdmin,
+                    onEnroll = { onEnrollCourse(batch) },
+                    onStudy = { onOpenCourseStudy(batch) },
+                    onDelete = { onDeleteBatch(batch) }
+                )
             }
         }
     }
 
-    editingBatch?.let { (_, initial) ->
-        BatchInlineEditorDialog(
-            initial = initial,
-            onDismiss = { editingBatch = null },
-            onDelete = if (initial != null) {
-                {
-                    onDeleteBatch(initial)
-                    if (selectedBatchId == initial.id) selectedBatchId = null
-                    editingBatch = null
-                }
-            } else null,
-            onSave = { updated ->
-                onSaveBatch(updated)
-                editingBatch = null
+    if (showCreateCourseDialog) {
+        QuickCreateCourseDialog(
+            onDismiss = { showCreateCourseDialog = false },
+            onSave = { b ->
+                onSaveBatch(b)
+                showCreateCourseDialog = false
             }
         )
     }
 
-    editingLecture?.let { (_, defaultBatchId, initial) ->
+    if (showAddContentDialog) {
         AdminContentUploaderDialog(
             batches = batches,
-            defaultBatchId = defaultBatchId,
-            initial = initial,
-            onDismiss = { editingLecture = null },
-            onDelete = if (initial != null) {
-                {
-                    onDeleteLecture(initial)
-                    editingLecture = null
-                }
-            } else null,
-            onSave = { updated, addPdfToLibrary ->
-                onSaveLecture(updated, addPdfToLibrary)
-                editingLecture = null
+            onDismiss = { showAddContentDialog = false },
+            onSave = { lec, addFreePdf ->
+                onSaveLecture(lec, addFreePdf)
+                showAddContentDialog = false
             }
         )
     }
 }
 
 @Composable
-private fun BatchInlineEditorDialog(
-    initial: BatchEntity?,
-    onDismiss: () -> Unit,
-    onDelete: (() -> Unit)?,
-    onSave: (BatchEntity) -> Unit
+private fun CourseCard(
+    batch: BatchEntity,
+    isEnrolled: Boolean,
+    isBlocked: Boolean,
+    isAdmin: Boolean,
+    onEnroll: () -> Unit,
+    onStudy: () -> Unit,
+    onDelete: () -> Unit
 ) {
-    var title by remember { mutableStateOf(initial?.title ?: "") }
-    var targetExam by remember { mutableStateOf(initial?.targetExam ?: "RPSC RAS") }
-    var teacher by remember { mutableStateOf(initial?.teacherName ?: "Mohit Sir") }
-    var description by remember { mutableStateOf(initial?.description ?: "") }
-    var isKhazana by remember { mutableStateOf(initial?.isKhazana ?: false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (initial == null) "Add New Course / Batch" else "Edit Course / Batch",
-                fontWeight = FontWeight.ExtraBold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+    val ext = LocalSuperEduColors.current
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                isBlocked -> RoseAlert.copy(alpha = 0.65f)
+                isEnrolled -> EmeraldNeon.copy(alpha = 0.55f)
+                else -> ext.glassBorder
+            }
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("course_card_${batch.id}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Optional Course Banner Image
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .background(
+                        Brush.linearGradient(
+                            if (batch.isKhazana) listOf(Color(0xFF78350F), Color(0xFFD97706))
+                            else listOf(Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF0E7490))
+                        )
+                    )
             ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Course Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("inline_batch_title")
+                if (batch.imageUrl.isNotBlank()) {
+                    SmartImage(
+                        model = batch.imageUrl,
+                        contentDescription = batch.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .align(Alignment.TopStart),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(shape = RoundedCornerShape(50), color = SaffronGold) {
+                        Text(
+                            text = batch.targetExam.uppercase(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF1F1200),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    when {
+                        isBlocked -> Surface(shape = RoundedCornerShape(50), color = RoseAlert) {
+                            Text("BLOCKED", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        }
+                        isEnrolled -> Surface(shape = RoundedCornerShape(50), color = EmeraldNeon) {
+                            Text("ENROLLED ✓", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF052E16), modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        }
+                        else -> Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.5f)) {
+                            Text("FREE", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = WarmGold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        }
+                    }
+                }
+
+                Text(
+                    text = batch.title,
+                    fontFamily = DevanagariFontFamily,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)
                 )
-                OutlinedTextField(
-                    value = targetExam,
-                    onValueChange = { targetExam = it },
-                    label = { Text("Target Exam (RAS, Sainik, RMS, JNV...)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = teacher,
-                    onValueChange = { teacher = it },
-                    label = { Text("Faculty / Teacher") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Short Description") },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Mark as Khazana Archive", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = isKhazana, onCheckedChange = { isKhazana = it })
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Person, null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                        Text(batch.teacherName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ElectricCyan)
+                    }
+                    if (isAdmin) {
+                        IconButton(onClick = onDelete) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Course", tint = RoseAlert)
+                        }
+                    }
                 }
-                if (onDelete != null) {
-                    TextButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.textButtonColors(contentColor = RoseAlert),
-                        modifier = Modifier.align(Alignment.Start)
-                    ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete Course", fontWeight = FontWeight.Bold)
+                if (batch.description.isNotBlank()) {
+                    Text(
+                        text = batch.description,
+                        fontSize = 12.5.sp,
+                        color = ext.subtleText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // One-way Enroll -> Study → (NO self-unenroll!)
+                when {
+                    isBlocked -> {
+                        Button(
+                            onClick = {},
+                            enabled = false,
+                            colors = ButtonDefaults.buttonColors(
+                                disabledContainerColor = RoseAlert.copy(alpha = 0.2f),
+                                disabledContentColor = RoseAlert
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Filled.Block, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Blocked by Admin", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    isEnrolled -> {
+                        Button(
+                            onClick = onStudy,
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("study_course_btn_${batch.id}")
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Study →", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        }
+                    }
+                    else -> {
+                        Button(
+                            onClick = onEnroll,
+                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("enroll_course_btn_${batch.id}")
+                        ) {
+                            Icon(Icons.Filled.School, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Enroll Free", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val entity = (initial ?: BatchEntity(
-                        title = "",
-                        targetExam = "RPSC RAS",
-                        teacherName = "",
-                        description = ""
-                    )).copy(
-                        title = title.trim().ifEmpty { "Untitled Course" },
-                        targetExam = targetExam.trim().ifEmpty { "RPSC RAS" },
-                        teacherName = teacher.trim().ifEmpty { "Mohit Sir" },
-                        description = description.trim().ifEmpty { "100% Free Course on SUPER RAS RAJASTHAN" },
-                        isKhazana = isKhazana
-                    )
-                    onSave(entity)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
-                modifier = Modifier.testTag("inline_batch_save_btn")
-            ) {
-                Text("Save Course", fontWeight = FontWeight.ExtraBold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }
 
 @Composable
-private fun AdminContentUploaderDialog(
-    batches: List<BatchEntity>,
-    defaultBatchId: Long,
-    initial: LectureEntity?,
+private fun QuickCreateCourseDialog(
     onDismiss: () -> Unit,
-    onDelete: (() -> Unit)?,
-    onSave: (LectureEntity, Boolean) -> Unit
+    onSave: (BatchEntity) -> Unit
 ) {
-    // 0 = Video + PDF, 1 = Video Only, 2 = PDF Only
-    val initialType = when {
-        initial == null -> 0
-        initial.videoUrl.isNotBlank() && initial.pdfUrl.isNotBlank() -> 0
-        initial.videoUrl.isNotBlank() || initial.youtubeId.isNotBlank() -> 1
-        else -> 2
-    }
-    var contentType by remember { mutableIntStateOf(initialType) }
-    var selectedBatchId by remember { mutableStateOf(initial?.batchId ?: defaultBatchId) } // 0L = Free Without Course
-    var chapter by remember { mutableStateOf(initial?.chapterName ?: "") }
-    var title by remember { mutableStateOf(initial?.title ?: "") }
-    var teacher by remember { mutableStateOf(initial?.teacherName ?: "Mohit Sir") }
-    var videoUrl by remember { mutableStateOf(initial?.videoUrl ?: "") }
-    var pdfTitle by remember { mutableStateOf(initial?.pdfTitle ?: "") }
-    var pdfUrl by remember { mutableStateOf(initial?.pdfUrl ?: "") }
-    var durationMinText by remember { mutableStateOf(((initial?.durationSec ?: 2700) / 60).coerceAtLeast(1).toString()) }
-    var isLive by remember { mutableStateOf(initial?.isLive ?: false) }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var targetExam by remember { mutableStateOf("RPSC RAS") }
+    var teacher by remember { mutableStateOf("") }
+    var desc by remember { mutableStateOf("") }
+    var imageUrl by remember { mutableStateOf("") }
 
-    val includeVideo = contentType == 0 || contentType == 1
-    val includePdf = contentType == 0 || contentType == 2
-    val isFreeWithoutCourse = selectedBatchId == 0L
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) ImageDataUtils.uriToCompactDataUri(context, uri)?.let { imageUrl = it }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (initial == null) "Admin: Add Video / PDF" else "Admin: Edit Content",
-                fontWeight = FontWeight.ExtraBold
-            )
-        },
+        title = { Text("Create New Course", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Step 1: Content Type
-                Text("1. Content Type", style = MaterialTheme.typography.labelSmall, color = ElectricCyan, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(0 to "Video + PDF", 1 to "Only Video", 2 to "Only PDF").forEach { (idx, label) ->
-                        FilterChip(
-                            selected = contentType == idx,
-                            onClick = { contentType = idx; validationError = null },
-                            label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                        )
-                    }
-                }
-
-                // Step 2: Destination (Free Without Course vs Specific Batch)
-                Text("2. Kahan Jodna Hai? (Where to Add)", style = MaterialTheme.typography.labelSmall, color = SaffronGold, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = isFreeWithoutCourse,
-                        onClick = { selectedBatchId = 0L },
-                        label = { Text("🆓 Free (No Course)", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = EmeraldNeon,
-                            selectedLabelColor = Color(0xFF052E16)
-                        )
-                    )
-                    batches.forEach { b ->
-                        FilterChip(
-                            selected = selectedBatchId == b.id,
-                            onClick = { selectedBatchId = b.id },
-                            label = { Text(b.title.take(18), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it; validationError = null },
-                    label = { Text("Title (Video / PDF Name) *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("inline_lecture_title")
-                )
-                OutlinedTextField(
-                    value = chapter,
-                    onValueChange = { chapter = it },
-                    label = { Text("Subject / Chapter") },
-                    singleLine = true,
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Course Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = targetExam, onValueChange = { targetExam = it }, label = { Text("Target Exam") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = teacher, onValueChange = { teacher = it }, label = { Text("Teacher Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
+                FilledTonalButton(
+                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = teacher,
-                    onValueChange = { teacher = it },
-                    label = { Text("Teacher Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (includeVideo) {
-                    OutlinedTextField(
-                        value = videoUrl,
-                        onValueChange = { videoUrl = it; validationError = null },
-                        label = { Text("YouTube Video Link / ID *") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("inline_lecture_url")
-                    )
-                    OutlinedTextField(
-                        value = durationMinText,
-                        onValueChange = { durationMinText = it.filter(Char::isDigit) },
-                        label = { Text("Video Duration (Minutes)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Mark as LIVE Class", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = isLive, onCheckedChange = { isLive = it })
-                    }
-                }
-
-                if (includePdf) {
-                    OutlinedTextField(
-                        value = pdfTitle,
-                        onValueChange = { pdfTitle = it },
-                        label = { Text("PDF Display Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = pdfUrl,
-                        onValueChange = { pdfUrl = it; validationError = null },
-                        label = { Text("Google Drive PDF Link *") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("inline_pdf_url")
-                    )
-                    if (isFreeWithoutCourse) {
-                        Text(
-                            "ℹ️ Free PDF E-Library aur Free Open Classes dono me dikhegi!",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EmeraldNeon
-                        )
-                    }
-                }
-
-                validationError?.let { msg ->
-                    Text(msg, color = RoseAlert, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                }
-
-                if (onDelete != null) {
-                    TextButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.textButtonColors(contentColor = RoseAlert),
-                        modifier = Modifier.align(Alignment.Start)
-                    ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete Content", fontWeight = FontWeight.Bold)
-                    }
+                ) {
+                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (imageUrl.isNotBlank()) "Image Selected ✓" else "Upload Course Image")
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val cleanTitle = title.trim()
-                    val cleanVid = if (includeVideo) videoUrl.trim() else ""
-                    val cleanPdf = if (includePdf) pdfUrl.trim() else ""
-                    if (cleanTitle.isBlank()) {
-                        validationError = "Please enter a title first."
-                        return@Button
+                    if (title.isNotBlank()) {
+                        onSave(
+                            BatchEntity(
+                                title = title.trim(),
+                                targetExam = targetExam.ifBlank { "RPSC RAS" },
+                                teacherName = teacher.ifBlank { "SuperEdu Faculty" },
+                                description = desc.trim(),
+                                imageUrl = imageUrl,
+                                published = true
+                            )
+                        )
                     }
-                    if (includeVideo && cleanVid.isBlank()) {
-                        validationError = "Please paste a YouTube video link or ID."
-                        return@Button
-                    }
-                    if (includePdf && cleanPdf.isBlank()) {
-                        validationError = "Please paste a Google Drive PDF link."
-                        return@Button
-                    }
-                    val ytId = if (includeVideo) YouTubeUtils.extractVideoId(cleanVid) ?: cleanVid.take(20) else ""
-                    val mins = durationMinText.toIntOrNull()?.coerceAtLeast(1) ?: 30
-                    val entity = (initial ?: LectureEntity(
-                        batchId = selectedBatchId,
-                        chapterName = "",
-                        title = "",
-                        teacherName = "",
-                        videoUrl = "",
-                        youtubeId = "",
-                        pdfTitle = "",
-                        pdfUrl = ""
-                    )).copy(
-                        batchId = selectedBatchId,
-                        chapterName = chapter.trim().ifEmpty { if (isFreeWithoutCourse) "Free Special" else "General" },
-                        title = cleanTitle,
-                        teacherName = teacher.trim().ifEmpty { "Mohit Sir" },
-                        videoUrl = cleanVid,
-                        youtubeId = ytId,
-                        pdfTitle = if (includePdf) pdfTitle.trim().ifEmpty { cleanTitle } else "",
-                        pdfUrl = cleanPdf,
-                        durationSec = if (includeVideo) mins * 60 else 0,
-                        isLive = includeVideo && isLive
-                    )
-                    onSave(entity, includePdf && initial == null)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
-                modifier = Modifier.testTag("inline_lecture_save_btn")
-            ) {
-                Text("Save & Sync", fontWeight = FontWeight.ExtraBold)
-            }
+                }
+            ) { Text("Publish") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
-private fun parseHexColor(hex: String, fallback: Color): Color {
-    return runCatching {
-        Color(android.graphics.Color.parseColor(hex))
-    }.getOrDefault(fallback)
+/**
+ * Clean + Content Uploader Dialog (Video / Video+PDF / PDF ONLY).
+ * NO manual Duration input — YouTube auto-detects exact length inside the player!
+ */
+@Composable
+fun AdminContentUploaderDialog(
+    batches: List<BatchEntity>,
+    onDismiss: () -> Unit,
+    onSave: (LectureEntity, Boolean) -> Unit
+) {
+    var contentType by remember { mutableStateOf("VIDEO_PDF") } // VIDEO, VIDEO_PDF, PDF
+    var assignFree by remember { mutableStateOf(batches.isEmpty()) }
+    var selectedBatch by remember { mutableStateOf(batches.firstOrNull()) }
+    var chapter by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var youtubeUrl by remember { mutableStateOf("") }
+    var pdfTitle by remember { mutableStateOf("") }
+    var pdfUrl by remember { mutableStateOf("") }
+    var showCourseMenu by remember { mutableStateOf(false) }
+
+    val extractedYt = remember(youtubeUrl) { YouTubeUtils.extractVideoId(youtubeUrl) }
+    val validPdf = remember(pdfUrl) { GoogleDriveUtils.hasRemotePdf(pdfUrl) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("+ Add Course Content", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Content Type:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("VIDEO" to "Video", "VIDEO_PDF" to "Video+PDF", "PDF" to "PDF Only").forEach { (key, label) ->
+                        FilterChip(
+                            selected = contentType == key,
+                            onClick = { contentType = key },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Free / Open Library?", fontSize = 12.sp)
+                    Switch(checked = assignFree, onCheckedChange = { assignFree = it })
+                }
+
+                if (!assignFree && batches.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(onClick = { showCourseMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(selectedBatch?.title ?: "Select Course", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(expanded = showCourseMenu, onDismissRequest = { showCourseMenu = false }) {
+                            batches.forEach { b ->
+                                DropdownMenuItem(
+                                    text = { Text(b.title) },
+                                    onClick = { selectedBatch = b; showCourseMenu = false }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(value = chapter, onValueChange = { chapter = it }, label = { Text("Chapter / Unit") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                if (contentType == "VIDEO" || contentType == "VIDEO_PDF") {
+                    OutlinedTextField(
+                        value = youtubeUrl,
+                        onValueChange = { youtubeUrl = it },
+                        label = { Text("YouTube URL (Duration auto-detected)") },
+                        supportingText = {
+                            if (youtubeUrl.isNotBlank()) {
+                                Text(if (extractedYt != null) "✓ YT ID: $extractedYt" else "Enter valid YouTube link", color = if (extractedYt != null) EmeraldNeon else RoseAlert)
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (contentType == "VIDEO_PDF" || contentType == "PDF") {
+                    OutlinedTextField(value = pdfTitle, onValueChange = { pdfTitle = it }, label = { Text("PDF Display Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = pdfUrl,
+                        onValueChange = { pdfUrl = it },
+                        label = { Text("Google Drive PDF Link") },
+                        supportingText = {
+                            if (pdfUrl.isNotBlank()) {
+                                Text(if (validPdf) "✓ Watermark-free PDF ready" else "Must start with https://", color = if (validPdf) EmeraldNeon else RoseAlert)
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (title.isNotBlank()) {
+                        val b = if (assignFree) null else selectedBatch
+                        onSave(
+                            LectureEntity(
+                                batchId = b?.id ?: 0L,
+                                batchCloudId = b?.cloudId.orEmpty(),
+                                contentType = contentType,
+                                chapterName = chapter.ifBlank { "General" },
+                                title = title.trim(),
+                                teacherName = b?.teacherName ?: "SuperEdu Faculty",
+                                videoUrl = if (contentType == "PDF") "" else youtubeUrl.trim(),
+                                youtubeId = if (contentType == "PDF") "" else extractedYt.orEmpty(),
+                                pdfTitle = if (contentType == "VIDEO") "" else pdfTitle.ifBlank { "${title.trim()}.pdf" },
+                                pdfUrl = if (contentType == "VIDEO") "" else pdfUrl.trim(),
+                                defaultSpeed = 1.0f,
+                                durationSec = 0 // auto-detected from YouTube
+                            ),
+                            assignFree && contentType != "VIDEO"
+                        )
+                    }
+                }
+            ) { Text("Publish") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

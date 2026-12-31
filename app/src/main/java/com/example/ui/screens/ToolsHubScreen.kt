@@ -125,7 +125,6 @@ fun ToolsHubScreen(
             },
             onWin = { onRewardXp(70, 8); onTriggerConfetti() }
         )
-        ToolDestination.RANK_CALC -> RankCalculatorScreen(onBack = { onNavigate(ToolDestination.HUB) })
         ToolDestination.COURSE_BUILDER -> CustomCourseBuilderScreen(
             batches = batches,
             lectures = lectures,
@@ -171,8 +170,7 @@ private fun ToolsMenuGrid(
         Triple(ToolDestination.AI_TEST_GEN, "AI Test Generator" to "Powered by Gemini • Instant Quiz / OMR / 1v1", listOf(Color(0xFF6D28D9), Color(0xFFDB2777)) to Icons.Filled.AutoAwesome),
         Triple(ToolDestination.SPEED_MATHS, "Speed Maths Workout" to "Configure +, −, ×, x², x³, √ • Live Combo Timer", listOf(Color(0xFFEA580C), Color(0xFFFACC15)) to Icons.Filled.Bolt),
         Triple(ToolDestination.VOCAB, "PYQ Vocab Booster" to "3D Flashcards • Hindi Meaning • Audio Speak", listOf(Color(0xFF0284C7), Color(0xFF22D3EE)) to Icons.Filled.RecordVoiceOver),
-        Triple(ToolDestination.CHALLENGER, "Challenger Drill (1v1)" to "Radar Matchmaking • Live Split Scoreboard", listOf(Color(0xFFBE123C), Color(0xFF7C3AED)) to Icons.Filled.SportsEsports),
-        Triple(ToolDestination.RANK_CALC, "Rank Calculator" to "Scan URL / Score • Category Expected Rank Graph", listOf(Color(0xFF1D4ED8), Color(0xFF10B981)) to Icons.Filled.BarChart)
+        Triple(ToolDestination.CHALLENGER, "Challenger Drill (1v1)" to "Radar Matchmaking • Live Split Scoreboard", listOf(Color(0xFFBE123C), Color(0xFF7C3AED)) to Icons.Filled.SportsEsports)
     )
 
     LazyColumn(

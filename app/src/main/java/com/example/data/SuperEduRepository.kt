@@ -3,6 +3,7 @@ package com.example.data
 import com.example.data.local.*
 import com.example.util.YouTubeUtils
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,10 +28,16 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     val notifications: Flow<List<NotificationEntity>> = dao.observeNotifications()
     val rajasthanSlides: Flow<List<RajasthanSlideEntity>> = dao.observeRajasthanSlides()
     val mainsScorecards: Flow<List<MainsScorecardEntity>> = dao.observeMainsScorecards()
+    val enrollments: Flow<List<CourseEnrollmentEntity>> = dao.observeEnrollments()
+    val courseDoubts: Flow<List<CourseDoubtEntity>> = dao.observeAllCourseDoubts()
+    val testSeries: Flow<List<TestSeriesEntity>> = dao.observeTestSeries()
+    val seriesTests: Flow<List<SeriesTestEntity>> = dao.observeSeriesTests()
+    val seriesQuestions: Flow<List<SeriesQuestionEntity>> = dao.observeSeriesQuestions()
 
     suspend fun ensureSeeded() {
-        if (dao.getAllBatchesOnce().isEmpty()) {
-            seedAuthenticData()
+        // NOTE: Courses & Lectures are now managed 100% from Admin Panel + Firebase Firestore (no old hardcoded batches!)
+        if (dao.getAllCurrentAffairsOnce().isEmpty()) {
+            dao.insertCurrentAffairs(SeedData.initialCurrentAffairs())
         }
         if (dao.getRajasthanSlidesOnce().isEmpty()) {
             dao.insertRajasthanSlides(RajasthanFactsSeed.all50Slides())
@@ -38,15 +45,21 @@ class SuperEduRepository(private val dao: SuperEduDao) {
         if (dao.getStatsOnce() == null) {
             dao.upsertStats(StudyStatEntity())
         }
+        if (dao.observeVocab().first().isEmpty()) {
+            dao.insertVocabList(SeedData.initialVocab())
+        }
+        if (dao.observePdfLibrary().first().isEmpty()) {
+            dao.insertPdfResources(SeedData.initialPdfLibrary())
+        }
+        if (dao.observeCustomTrack().first().isEmpty()) {
+            dao.insertCustomTrackItems(SeedData.initialCustomTrack())
+        }
     }
 
     suspend fun seedAuthenticData() {
-        dao.insertBatches(SeedData.initialBatches())
-        dao.insertLectures(SeedData.initialLectures())
         dao.insertCurrentAffairs(SeedData.initialCurrentAffairs())
         dao.insertQuestions(SeedData.initialQuestions())
         dao.insertVocabList(SeedData.initialVocab())
-        dao.insertChatMessages(SeedData.initialChat())
         dao.insertCustomTrackItems(SeedData.initialCustomTrack())
         dao.insertPdfResources(SeedData.initialPdfLibrary())
         dao.upsertStats(StudyStatEntity())
@@ -120,6 +133,28 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     // Batches CRUD
     suspend fun saveBatch(batch: BatchEntity) {
         if (batch.id == 0L) dao.insertBatch(batch) else dao.updateBatch(batch)
+    }
+
+    suspend fun saveBatchWithId(batch: BatchEntity): BatchEntity {
+        return if (batch.id == 0L) {
+            val newId = dao.insertBatch(batch)
+            batch.copy(id = newId)
+        } else {
+            dao.updateBatch(batch)
+            batch
+        }
+    }
+
+    suspend fun upsertBatchFromCloud(cloudId: String, incoming: BatchEntity): BatchEntity {
+        val existing = dao.getBatchByCloudId(cloudId)
+        return if (existing != null) {
+            val updated = incoming.copy(id = existing.id, cloudId = cloudId, isEnrolled = existing.isEnrolled)
+            dao.updateBatch(updated)
+            updated
+        } else {
+            val newId = dao.insertBatch(incoming.copy(id = 0L, cloudId = cloudId))
+            incoming.copy(id = newId, cloudId = cloudId)
+        }
     }
 
     suspend fun setBatchEnrolled(batchId: Long, enrolled: Boolean) {
@@ -356,6 +391,91 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     }
 
     suspend fun deleteScorecard(card: MainsScorecardEntity) = dao.deleteScorecard(card)
+
+    // Course Enrollments
+    suspend fun upsertEnrollment(enrollment: CourseEnrollmentEntity): CourseEnrollmentEntity {
+        val existing = if (enrollment.cloudId.isNotBlank()) dao.getEnrollmentByCloudId(enrollment.cloudId)
+        else dao.getEnrollmentForStudentBatch(enrollment.studentUid, enrollment.batchCloudId)
+        return if (existing != null) {
+            val updated = enrollment.copy(id = existing.id, cloudId = enrollment.cloudId.ifBlank { existing.cloudId })
+            dao.updateEnrollment(updated)
+            updated
+        } else {
+            val newId = dao.insertEnrollment(enrollment.copy(id = 0L))
+            enrollment.copy(id = newId)
+        }
+    }
+
+    suspend fun setEnrollmentBlockedLocal(enrollment: CourseEnrollmentEntity, blocked: Boolean) {
+        dao.updateEnrollment(enrollment.copy(blocked = blocked))
+    }
+
+    // Course-Specific Doubts
+    suspend fun saveCourseDoubt(doubt: CourseDoubtEntity): CourseDoubtEntity {
+        val existing = if (doubt.cloudId.isNotBlank()) dao.getCourseDoubtByCloudId(doubt.cloudId) else null
+        if (existing != null) return existing
+        val id = dao.insertCourseDoubt(doubt)
+        return doubt.copy(id = id)
+    }
+
+    suspend fun deleteCourseDoubt(doubt: CourseDoubtEntity) = dao.deleteCourseDoubt(doubt)
+
+    // Test Series
+    suspend fun saveTestSeries(series: TestSeriesEntity): TestSeriesEntity {
+        return if (series.id == 0L) {
+            val id = dao.insertTestSeries(series)
+            series.copy(id = id)
+        } else {
+            dao.updateTestSeries(series)
+            series
+        }
+    }
+
+    suspend fun upsertTestSeriesFromCloud(cloudId: String, incoming: TestSeriesEntity) {
+        val existing = dao.getTestSeriesByCloudId(cloudId)
+        if (existing != null) dao.updateTestSeries(incoming.copy(id = existing.id, cloudId = cloudId))
+        else dao.insertTestSeries(incoming.copy(id = 0L, cloudId = cloudId))
+    }
+
+    suspend fun deleteTestSeries(series: TestSeriesEntity) = dao.deleteTestSeries(series)
+
+    // Series Tests
+    suspend fun saveSeriesTest(test: SeriesTestEntity): SeriesTestEntity {
+        return if (test.id == 0L) {
+            val id = dao.insertSeriesTest(test)
+            test.copy(id = id)
+        } else {
+            dao.updateSeriesTest(test)
+            test
+        }
+    }
+
+    suspend fun upsertSeriesTestFromCloud(cloudId: String, incoming: SeriesTestEntity) {
+        val existing = dao.getSeriesTestByCloudId(cloudId)
+        if (existing != null) dao.updateSeriesTest(incoming.copy(id = existing.id, cloudId = cloudId))
+        else dao.insertSeriesTest(incoming.copy(id = 0L, cloudId = cloudId))
+    }
+
+    suspend fun deleteSeriesTest(test: SeriesTestEntity) = dao.deleteSeriesTest(test)
+
+    // Series Questions
+    suspend fun saveSeriesQuestion(question: SeriesQuestionEntity): SeriesQuestionEntity {
+        return if (question.id == 0L) {
+            val id = dao.insertSeriesQuestion(question)
+            question.copy(id = id)
+        } else {
+            dao.updateSeriesQuestion(question)
+            question
+        }
+    }
+
+    suspend fun upsertSeriesQuestionFromCloud(cloudId: String, incoming: SeriesQuestionEntity) {
+        val existing = dao.getSeriesQuestionByCloudId(cloudId)
+        if (existing != null) dao.updateSeriesQuestion(incoming.copy(id = existing.id, cloudId = cloudId))
+        else dao.insertSeriesQuestion(incoming.copy(id = 0L, cloudId = cloudId))
+    }
+
+    suspend fun deleteSeriesQuestion(question: SeriesQuestionEntity) = dao.deleteSeriesQuestion(question)
 
     // Vocab
     suspend fun toggleVocabMastered(id: Long, mastered: Boolean) {
