@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.ai.MainsPaperQuestion
 import com.example.data.local.MainsScorecardEntity
+import com.example.ui.components.AiErrorBannerCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.SmartImage
 import com.example.ui.theme.*
@@ -289,9 +290,7 @@ fun MainsEvaluationScreen(
                     MainsEvalUiState.Loading -> {}
                     is MainsEvalUiState.Error -> {
                         item {
-                            GlassCard(cornerRadius = 16.dp, borderColor = RoseAlert, modifier = Modifier.fillMaxWidth()) {
-                                Text(evalState.message, color = RoseAlert, modifier = Modifier.padding(14.dp))
-                            }
+                            AiErrorBannerCard(message = evalState.message)
                         }
                     }
                     is MainsEvalUiState.Success -> {

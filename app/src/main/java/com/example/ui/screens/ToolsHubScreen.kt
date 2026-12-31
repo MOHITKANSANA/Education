@@ -40,6 +40,7 @@ import com.example.data.local.CustomTrackItemEntity
 import com.example.data.local.LectureEntity
 import com.example.data.local.QuestionEntity
 import com.example.data.local.VocabCardEntity
+import com.example.ui.components.AiErrorBannerCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.ShimmerBox
 import com.example.ui.components.bounceClick
@@ -1339,9 +1340,7 @@ private fun AiTestGeneratorScreen(
             }
             is AiQuizUiState.Error -> {
                 item {
-                    GlassCard(cornerRadius = 18.dp, borderColor = RoseAlert, modifier = Modifier.fillMaxWidth()) {
-                        Text(uiState.message, color = RoseAlert, modifier = Modifier.padding(16.dp))
-                    }
+                    AiErrorBannerCard(message = uiState.message)
                 }
             }
             is AiQuizUiState.Success -> {

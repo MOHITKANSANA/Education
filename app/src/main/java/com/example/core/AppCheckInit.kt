@@ -67,3 +67,33 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }
+
+/**
+ * Debug-only helper returning this device's Firebase App Check debug secret UUID
+ * so it can be copied on-device and added in Firebase Console → App Check → Manage debug tokens.
+ * Always returns null on release builds.
+ */
+fun getAppCheckDebugToken(context: Context): String? {
+    if (!BuildConfig.DEBUG) return null
+    return runCatching {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        val persistenceKey = runCatching { FirebaseApp.getInstance().persistenceKey }.getOrNull()
+        if (!persistenceKey.isNullOrBlank()) {
+            val prefs = context.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+            val token = prefs.getString(DEBUG_SECRET_KEY, null)
+            if (!token.isNullOrBlank()) return@runCatching token
+        }
+        val prefsDir = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
+        prefsDir.listFiles()?.firstOrNull {
+            it.name.startsWith(DEBUG_STORE_PREFIX) && it.name.endsWith(".xml")
+        }?.let { file ->
+            val name = file.name.removeSuffix(".xml")
+            context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                .getString(DEBUG_SECRET_KEY, null)
+                ?.takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+}
+

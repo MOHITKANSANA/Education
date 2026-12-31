@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ai.AiTrickCard
+import com.example.ui.components.AiErrorBannerCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.ShimmerBox
 import com.example.ui.theme.*
@@ -291,41 +292,7 @@ fun AiTrickMakerScreen(
                 }
                 is AiTrickUiState.Error -> {
                     item {
-                        val isAppCheck = uiState.message.contains("app check", ignoreCase = true) ||
-                            uiState.message.contains("token", ignoreCase = true)
-                        GlassCard(cornerRadius = 18.dp, borderColor = RoseAlert, modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = RoseAlert)
-                                    Text(
-                                        if (isAppCheck) "AI Security Token Not Registered" else "Could Not Generate Tricks",
-                                        color = RoseAlert,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                }
-                                if (isAppCheck) {
-                                    Text(
-                                        "यह APK GitHub Debug Build से बना है, इसलिए Gemini AI चलाने के लिए Firebase Console → App Check → Debug Tokens में इस फ़ोन का Debug Token जोड़ना ज़रूरी है।",
-                                        fontFamily = DevanagariFontFamily,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        lineHeight = 18.sp
-                                    )
-                                }
-                                Text(
-                                    uiState.message,
-                                    color = ext.subtleText,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
+                        AiErrorBannerCard(message = uiState.message)
                     }
                 }
                 is AiTrickUiState.Success -> {

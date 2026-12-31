@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.local.CurrentAffairEntity
 import com.example.data.local.QuestionEntity
+import com.example.ui.components.AiErrorBannerCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.ShimmerBox
 import com.example.ui.theme.*
@@ -188,9 +189,7 @@ fun DoubtEngineSheet(
                     }
                 }
                 is AiDoubtUiState.Error -> {
-                    GlassCard(cornerRadius = 16.dp, borderColor = RoseAlert, modifier = Modifier.fillMaxWidth()) {
-                        Text(uiState.message, color = RoseAlert, modifier = Modifier.padding(14.dp))
-                    }
+                    AiErrorBannerCard(message = uiState.message)
                 }
             }
         }
