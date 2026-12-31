@@ -232,6 +232,7 @@ fun VideoPlayerScreen(
     var totalDurationSec by remember(lecture.id) { mutableIntStateOf(lecture.durationSec.coerceAtLeast(0)) }
     var isCompleted by remember(lecture.id, lecture.isCompleted) { mutableStateOf(lecture.isCompleted) }
     var playerErrorText by remember { mutableStateOf<String?>(null) }
+    var ytState by remember(lecture.id) { mutableIntStateOf(-1) }
 
     // Reference to active WebView so Seek / Play / Pause / 4x Speed work immediately
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -393,6 +394,7 @@ fun VideoPlayerScreen(
                         currentPosSec = sec
                     },
                     onStateChange = { state ->
+                        ytState = state
                         if (state == 1) { isPlaying = true; playerErrorText = null }
                         else if (state == 2) isPlaying = false
                         else if (state == 0) isPlaying = false
@@ -402,6 +404,109 @@ fun VideoPlayerScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Watermark-Free Native Shield (blocks YouTube tap chrome, covers corner watermark & pause cards without cropping slides)
+                if (!isAudioMode && playerErrorText == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            ) { togglePlayPause() }
+                    ) {
+                        // Subtle top edge gradient softens brief YouTube title flash on load
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xDD000000), Color.Transparent)
+                                    )
+                                )
+                        )
+
+                        // Subtle bottom edge gradient + SUPER RAS badge cleanly masks YouTube corner watermark
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color(0xEC000000))
+                                    )
+                                )
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(topStart = 10.dp),
+                            color = Color(0xFF0A0F1F),
+                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(0.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(SaffronGold)
+                                )
+                                Text(
+                                    text = "SUPER RAS HD",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp
+                                )
+                            }
+                        }
+
+                        // Native Pause / Replay Glass Cover (completely hides YouTube 'More videos' / 'Watch on YouTube' overlay!)
+                        if (ytState == 2 || ytState == 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xCC060914)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = SaffronGold,
+                                        shadowElevation = 8.dp,
+                                        modifier = Modifier.size(58.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (ytState == 0) Icons.Filled.Replay else Icons.Filled.PlayArrow,
+                                                contentDescription = if (ytState == 0) "Replay" else "Resume",
+                                                tint = Color(0xFF1F1200),
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (ytState == 0) "Class Complete • Tap to Replay" else "PAUSED • Tap to Resume",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Subtle in-app error notice (NO redirect to YouTube!)
                 if (!isAudioMode && playerErrorText != null) {
@@ -1269,6 +1374,7 @@ private fun YouTubeSuperRasWebView(
 
             window.onYouTubeIframeAPIReady = function() {
               player = new YT.Player('player', {
+                host: 'https://www.youtube-nocookie.com',
                 width: '100%',
                 height: '100%',
                 videoId: '$safeId',
@@ -1276,6 +1382,7 @@ private fun YouTubeSuperRasWebView(
                   autoplay: 1,
                   controls: 0,
                   modestbranding: 1,
+                  showinfo: 0,
                   rel: 0,
                   iv_load_policy: 3,
                   fs: 0,

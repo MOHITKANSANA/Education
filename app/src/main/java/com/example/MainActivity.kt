@@ -366,6 +366,8 @@ private fun SuperEduApp(
     val showDoubtSheet by vm.showDoubtSheet.collectAsStateWithLifecycle()
     val showSavedVault by vm.showSavedVault.collectAsStateWithLifecycle()
     val showAdminPanel by vm.showAdminPanel.collectAsStateWithLifecycle()
+    var showGalleryVideoTrial by remember { mutableStateOf(false) }
+    var galleryOpenedFromAdminPanel by remember { mutableStateOf(false) }
     val showPinkOmrPage by vm.showPinkOmrPage.collectAsStateWithLifecycle()
     val showMainsEvalScreen by vm.showMainsEvalScreen.collectAsStateWithLifecycle()
     val showNotifications by vm.showNotificationsSheet.collectAsStateWithLifecycle()
@@ -400,10 +402,10 @@ private fun SuperEduApp(
     }
 
     // Centralized BackHandler so Back never abruptly exits app from sub-screens or non-Home tabs
-    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
+    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
         drawerScope.launch { drawerState.close() }
     }
-    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
+    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
         vm.selectTab(MainTab.HOME)
     }
 
@@ -432,6 +434,16 @@ private fun SuperEduApp(
                         vm.triggerConfetti()
                     },
                     onClose = vm::closeSeriesTestRunner
+                )
+            }
+            showGalleryVideoTrial -> {
+                AdminGalleryVideoScreen(
+                    isAdmin = vm.isRuntimeAdmin,
+                    skipPasswordGate = galleryOpenedFromAdminPanel,
+                    onBack = {
+                        showGalleryVideoTrial = false
+                        galleryOpenedFromAdminPanel = false
+                    }
                 )
             }
             showAdminPanel -> {
@@ -490,7 +502,11 @@ private fun SuperEduApp(
                     onDeleteSeriesQuestion = vm::adminDeleteSeriesQuestion,
                     onBulkImportQuestionsJson = vm::adminBulkImportQuestionsJson,
                     onSyncAll50Slides = vm::adminSyncAll50SlidesToCloud,
-                    isCloudAdminSignedIn = !vm.isTestingMode && vm.authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
+                    isCloudAdminSignedIn = !vm.isTestingMode && vm.authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true,
+                    onOpenGalleryVideoTrial = {
+                        galleryOpenedFromAdminPanel = true
+                        showGalleryVideoTrial = true
+                    }
                 )
             }
             showMainsEvalScreen -> {
@@ -751,6 +767,19 @@ private fun SuperEduApp(
                                                 onClick = { vm.setShowAdminPanel(true); drawerScope.launch { drawerState.close() } },
                                                 modifier = Modifier.testTag("drawer_admin_btn")
                                             )
+                                            if (vm.isRuntimeAdmin) {
+                                                NavigationDrawerItem(
+                                                    label = { Text("Gallery Video Trial (Admin)", fontWeight = FontWeight.SemiBold, color = ElectricCyan) },
+                                                    icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = ElectricCyan) },
+                                                    selected = showGalleryVideoTrial,
+                                                    onClick = {
+                                                        galleryOpenedFromAdminPanel = false
+                                                        showGalleryVideoTrial = true
+                                                        drawerScope.launch { drawerState.close() }
+                                                    },
+                                                    modifier = Modifier.testTag("drawer_gallery_video_trial_btn")
+                                                )
+                                            }
 
                                             Spacer(modifier = Modifier.height(10.dp))
 

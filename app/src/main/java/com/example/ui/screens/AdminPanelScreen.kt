@@ -108,7 +108,8 @@ fun AdminPanelScreen(
     onDeleteSeriesQuestion: (SeriesQuestionEntity) -> Unit = {},
     onBulkImportQuestionsJson: (String, String, (String) -> Unit) -> Unit = { _, _, _ -> },
     onSyncAll50Slides: () -> Unit = {},
-    isCloudAdminSignedIn: Boolean = true
+    isCloudAdminSignedIn: Boolean = true,
+    onOpenGalleryVideoTrial: () -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -265,7 +266,7 @@ fun AdminPanelScreen(
             }
 
             when (activeTab) {
-                0 -> AdminOverviewTab(totalStudents, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted })
+                0 -> AdminOverviewTab(totalStudents, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted }, onOpenGalleryVideoTrial)
                 1 -> AdminBatchesTab(batches, enrollments, onSaveBatch, onDeleteBatch, onToggleBlockEnrollment)
                 2 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
                 3 -> AdminTestSeriesTab(
@@ -296,7 +297,15 @@ fun AdminPanelScreen(
 }
 
 @Composable
-private fun AdminOverviewTab(userCount: Int, batchCount: Int, lectureCount: Int, pdfCount: Int, quizCount: Int, completedCount: Int) {
+private fun AdminOverviewTab(
+    userCount: Int,
+    batchCount: Int,
+    lectureCount: Int,
+    pdfCount: Int,
+    quizCount: Int,
+    completedCount: Int,
+    onOpenGalleryVideoTrial: () -> Unit
+) {
     val stats = listOf(
         Triple("Local Students", "$userCount", ElectricCyan to RoyalBlue),
         Triple("Total Batches", "$batchCount", RoyalBlue to DeepIndigo),
@@ -306,6 +315,41 @@ private fun AdminOverviewTab(userCount: Int, batchCount: Int, lectureCount: Int,
         Triple("Completed Classes", "$completedCount", SaffronGold to AmberFire)
     )
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenGalleryVideoTrial)
+                    .testTag("admin_open_gallery_video_trial_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF0E7490), Color(0xFF4C1D95), Color(0xFFBE185D))))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(26.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Gallery Video Player (Admin Trial)", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp, color = Color.White)
+                        Text("Pick video from gallery • Watermark-free • Up to 4x speed", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f))
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
+                }
+            }
+        }
         items(stats.chunked(2)) { pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { (label, value, colors) ->
