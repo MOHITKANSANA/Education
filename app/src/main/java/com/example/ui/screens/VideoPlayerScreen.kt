@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -33,6 +34,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -370,7 +372,7 @@ fun VideoPlayerScreen(
         if (videoId != null) {
             Box(
                 modifier = if (isAudioMode) {
-                    Modifier.size(1.dp) // keeps audio alive continuously without taking screen space
+                    Modifier.size(2.dp).alpha(0.01f) // keeps audio alive continuously without taking screen space
                 } else if (isFullscreen) {
                     Modifier.fillMaxWidth().weight(1f).background(Color.Black)
                 } else {
@@ -380,6 +382,7 @@ fun VideoPlayerScreen(
                 YouTubeSuperRasWebView(
                     videoId = videoId,
                     initialStartSec = savedProgress?.lastPositionSec ?: 0,
+                    isAudioMode = isAudioMode,
                     onWebViewReady = { wv -> webViewRef = wv },
                     onDurationDetected = { dur ->
                         if (dur > 0 && dur != totalDurationSec) {
@@ -1198,6 +1201,7 @@ private class YouTubeJsBridge(
 private fun YouTubeSuperRasWebView(
     videoId: String,
     initialStartSec: Int,
+    isAudioMode: Boolean,
     onWebViewReady: (WebView) -> Unit,
     onDurationDetected: (Int) -> Unit,
     onTimeUpdate: (Int) -> Unit,
@@ -1214,11 +1218,11 @@ private fun YouTubeSuperRasWebView(
         <!DOCTYPE html>
         <html>
         <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
           <style>
             * { margin:0; padding:0; box-sizing:border-box; }
             html, body { width:100%; height:100%; background:#000; overflow:hidden; }
-            #player { position:absolute; top:0; left:0; width:100%; height:100%; border:0; }
+            #player, #player iframe, iframe { width:100vw; height:100vh; display:block; border:0; background:#000; visibility:visible; opacity:1; }
             /* Hide YouTube popout logo/watermark edge */
             .ytp-watermark, .ytp-youtube-button, .ytp-title, .ytp-pause-overlay { display:none !important; opacity:0 !important; pointer-events:none !important; }
           </style>
@@ -1233,6 +1237,25 @@ private fun YouTubeSuperRasWebView(
             var firstScriptTag = document.getElementsByTagName('script')[0];
             firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
 
+            function forceVideoVisible() {
+              try {
+                var iframes = document.querySelectorAll('iframe');
+                for (var i = 0; i < iframes.length; i++) {
+                  iframes[i].style.width = '100vw';
+                  iframes[i].style.height = '100vh';
+                  iframes[i].style.display = 'block';
+                  iframes[i].style.visibility = 'visible';
+                  iframes[i].style.opacity = '1';
+                }
+                var vids = document.querySelectorAll('video');
+                for (var j = 0; j < vids.length; j++) {
+                  vids[j].style.visibility = 'visible';
+                  vids[j].style.opacity = '1';
+                }
+                window.dispatchEvent(new Event('resize'));
+              } catch(e) {}
+            }
+
             function applyHtml5Speed(rate) {
               try {
                 var vids = document.querySelectorAll('video');
@@ -1246,6 +1269,8 @@ private fun YouTubeSuperRasWebView(
 
             window.onYouTubeIframeAPIReady = function() {
               player = new YT.Player('player', {
+                width: '100%',
+                height: '100%',
                 videoId: '$safeId',
                 playerVars: {
                   autoplay: 1,
@@ -1263,6 +1288,7 @@ private fun YouTubeSuperRasWebView(
                 events: {
                   onReady: function(ev) {
                     try {
+                      forceVideoVisible();
                       ev.target.playVideo();
                       var d = Math.floor(ev.target.getDuration() || 0);
                       if (d > 0) AndroidBridge.reportDuration(d);
@@ -1271,6 +1297,7 @@ private fun YouTubeSuperRasWebView(
                   onStateChange: function(ev) {
                     try {
                       AndroidBridge.reportState(ev.data);
+                      if (ev.data === 1) forceVideoVisible();
                       var d = Math.floor(player.getDuration() || 0);
                       if (d > 0) AndroidBridge.reportDuration(d);
                       if (targetSpeed > 2.0) applyHtml5Speed(targetSpeed);
@@ -1295,7 +1322,8 @@ private fun YouTubeSuperRasWebView(
               } catch(e) {}
             }, 500);
 
-            window.playSuperRas = function() { try { player && player.playVideo(); } catch(e) {} };
+            window.forceVideoSurfaceRefresh = forceVideoVisible;
+            window.playSuperRas = function() { try { player && player.playVideo(); forceVideoVisible(); } catch(e) {} };
             window.pauseSuperRas = function() { try { player && player.pauseVideo(); } catch(e) {} };
             window.seekSuperRas = function(sec) { try { player && player.seekTo(sec, true); } catch(e) {} };
             window.muteSuperRas = function(m) { try { if (!player) return; if (m) player.mute(); else player.unMute(); } catch(e) {} };
@@ -1307,7 +1335,7 @@ private fun YouTubeSuperRasWebView(
               applyHtml5Speed(rate);
             };
             window.reloadSuperRas = function() {
-              try { player && player.loadVideoById('$safeId'); } catch(e) {}
+              try { player && player.loadVideoById('$safeId'); forceVideoVisible(); } catch(e) {}
             };
           </script>
         </body>
@@ -1322,11 +1350,24 @@ private fun YouTubeSuperRasWebView(
 
     val webView = remember(safeId) {
         WebView(context).apply {
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Do NOT force LAYER_TYPE_HARDWARE — causes black video/audio-only surface drop on Android/ColorOS WebViews
+            setLayerType(View.LAYER_TYPE_NONE, null)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            isFocusable = true
+            isFocusableInTouchMode = true
+            overScrollMode = View.OVER_SCROLL_NEVER
             setBackgroundColor(android.graphics.Color.BLACK)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.allowContentAccess = true
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.javaScriptCanOpenWindowsAutomatically = false
             settings.mediaPlaybackRequiresUserGesture = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
@@ -1358,6 +1399,16 @@ private fun YouTubeSuperRasWebView(
         onWebViewReady(webView)
     }
 
+    LaunchedEffect(isAudioMode, webView) {
+        if (!isAudioMode) {
+            webView.post {
+                webView.requestLayout()
+                webView.invalidate()
+                webView.evaluateJavascript("window.forceVideoSurfaceRefresh && window.forceVideoSurfaceRefresh();", null)
+            }
+        }
+    }
+
     DisposableEffect(webView) {
         onDispose {
             runCatching {
@@ -1369,6 +1420,10 @@ private fun YouTubeSuperRasWebView(
 
     AndroidView(
         factory = { webView },
+        update = { wv ->
+            wv.requestLayout()
+            wv.invalidate()
+        },
         modifier = modifier
     )
 }

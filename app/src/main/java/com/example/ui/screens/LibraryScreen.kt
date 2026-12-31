@@ -41,7 +41,7 @@ fun LibraryScreen(
     onSelectLecture: (LectureEntity) -> Unit = {},
     onOpenFlowcharts: () -> Unit = {}
 ) {
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=My Enrolled, 1=PDF Notes, 2=Mind Maps, 3=RBSE vs NCERT, 4=Audio Notes
+    var selectedSection by remember { mutableIntStateOf(0) } // 0=My Enrolled, 1=PDF Notes, 2=RBSE vs NCERT, 3=Audio Notes
     var showRbseSide by remember { mutableStateOf(true) }
     var playingAudioId by remember { mutableStateOf<Long?>(null) }
     val ext = LocalSuperEduColors.current
@@ -66,7 +66,7 @@ fun LibraryScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Digital E-Library", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    "My Enrolled Courses • 156+ Flowcharts & Mind Maps • PDFs • RBSE vs NCERT",
+                    "My Enrolled Courses • PDFs • RBSE vs NCERT • Audio Notes",
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.subtleText
                 )
@@ -75,7 +75,7 @@ fun LibraryScreen(
 
         item {
             ScrollableTabRow(selectedTabIndex = selectedSection, edgePadding = 0.dp, containerColor = Color.Transparent) {
-                listOf("My Enrolled (${enrolledBatches.size})", "PDF Notes", "Mind Maps", "RBSE vs NCERT", "Audio Notes").forEachIndexed { idx, label ->
+                listOf("My Enrolled (${enrolledBatches.size})", "PDF Notes", "RBSE vs NCERT", "Audio Notes").forEachIndexed { idx, label ->
                     Tab(
                         selected = selectedSection == idx,
                         onClick = { selectedSection = idx },
@@ -127,11 +127,6 @@ fun LibraryScreen(
                     }
                 }
 
-                // Quick Jump to 156+ Flowcharts & Short Notes
-                item {
-                    FlowchartsPromoBanner(onClick = onOpenFlowcharts)
-                }
-
                 // Free Open Content (no course required)
                 if (freeLectures.isNotEmpty()) {
                     item {
@@ -152,83 +147,6 @@ fun LibraryScreen(
                 }
             }
             2 -> {
-                item {
-                    FlowchartsPromoBanner(onClick = onOpenFlowcharts)
-                }
-                item {
-                    MindMapCard(
-                        title = "राजस्थान: स्थिति एवं विस्तार (41 Districts)",
-                        centerNode = "राजस्थान\n3,42,239 km²",
-                        branches = listOf(
-                            "अक्षांशीय: 23°3' N – 30°12' N" to SaffronGold,
-                            "देशांतरीय: 69°30' E – 78°17' E" to ElectricCyan,
-                            "अंतर्राष्ट्रीय सीमा: 1,070 km (रेडक्लिफ)" to RoseAlert,
-                            "अरावली सर्वोच्च: गुरु शिखर (1,722 m)" to EmeraldNeon
-                        )
-                    )
-                }
-                item {
-                    MindMapCard(
-                        title = "1857 की क्रांति (राजस्थान की 6 छावनियाँ)",
-                        centerNode = "1857\nक्रांति",
-                        branches = listOf(
-                            "नसीराबाद: 28 मई 1857 (प्रथम)" to RoseAlert,
-                            "नीमच: 3 जून 1857" to SaffronGold,
-                            "एरिनपुरा: चलो दिल्ली, मारो फिरंगी" to ElectricCyan,
-                            "आवा: ठाकुर कुशाल सिंह (चेलावास)" to EmeraldNeon
-                        )
-                    )
-                }
-                item {
-                    MindMapCard(
-                        title = "मेवाड़ राजवंश एवं प्रमुख दुर्ग",
-                        centerNode = "मेवाड़\nचित्तौड़",
-                        branches = listOf(
-                            "बप्पा रावल (कालभोज) • एकलिंगजी" to SaffronGold,
-                            "महाराणा कुंभा • कुंभलगढ़ & विजय स्तंभ" to CyberViolet,
-                            "महाराणा सांगा • खानवा (1527)" to RoseAlert,
-                            "महाराणा प्रताप • हल्दीघाटी (1576)" to EmeraldNeon
-                        )
-                    )
-                }
-                item {
-                    MindMapCard(
-                        title = "भारतीय संसद (Class 8 Polity NCERT)",
-                        centerNode = "संसद\nArt. 79",
-                        branches = listOf(
-                            "राष्ट्रपति (अभिन्न अंग)" to SaffronGold,
-                            "लोकसभा (निम्न सदन • 543 सीटें)" to RoyalBlueLight,
-                            "राज्यसभा (उच्च सदन • स्थायी)" to CyberViolet,
-                            "बहुमत: 272+ सीटें" to EmeraldNeon
-                        )
-                    )
-                }
-                item {
-                    MindMapCard(
-                        title = "मौलिक अधिकार (Constitution Part-III)",
-                        centerNode = "मौलिक\nअधिकार",
-                        branches = listOf(
-                            "समानता का अधिकार (Art. 14–18)" to ElectricCyan,
-                            "स्वतंत्रता का अधिकार (Art. 19–22)" to EmeraldNeon,
-                            "शोषण के विरुद्ध (Art. 23–24)" to RoseAlert,
-                            "संवैधानिक उपचार (Art. 32)" to SaffronGold
-                        )
-                    )
-                }
-                item {
-                    MindMapCard(
-                        title = "सामान्य विज्ञान: विटामिन एवं कमी रोग",
-                        centerNode = "Vitamins\nA B C D",
-                        branches = listOf(
-                            "Vit A (रेटिनॉल) • रतौंधी" to SaffronGold,
-                            "Vit B1 (थायमिन) • बेरी-बेरी" to ElectricCyan,
-                            "Vit C (एस्कॉर्बिक) • स्कर्वी" to EmeraldNeon,
-                            "Vit D (कैल्सीफेरॉल) • रिकेट्स" to MagentaPulse
-                        )
-                    )
-                }
-            }
-            3 -> {
                 item {
                     GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -282,52 +200,6 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FlowchartsPromoBanner(onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .bounceClick(onClick = onClick)
-            .testTag("library_open_flowcharts_banner")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFFDB2777), Color(0xFFF59E0B))))
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.AccountTree, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "156+ Colorful Flowcharts & Short Notes",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    color = Color.White
-                )
-                Text(
-                    "Tap to open full visual Mind Maps, Tricks & Hindi/English Revision Cards →",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.92f)
-                )
-            }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
         }
     }
 }
@@ -496,39 +368,6 @@ private fun PdfCard(pdf: PdfResourceEntity, onDownload: () -> Unit) {
             }
             if (downloading) {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape), color = EmeraldNeon)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MindMapCard(title: String, centerNode: String, branches: List<Pair<String, Color>>) {
-    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Surface(shape = CircleShape, color = RoyalBlue, border = BorderStroke(2.dp, ElectricCyan)) {
-                Text(
-                    centerNode,
-                    fontFamily = DevanagariFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)
-                )
-            }
-            branches.chunked(2).forEach { pair ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { (label, color) ->
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            color = color.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, color.copy(alpha = 0.6f))
-                        ) {
-                            Text(label, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(10.dp))
-                        }
-                    }
-                }
             }
         }
     }

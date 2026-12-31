@@ -107,7 +107,8 @@ fun AdminPanelScreen(
     onSaveSeriesQuestion: (SeriesQuestionEntity) -> Unit = {},
     onDeleteSeriesQuestion: (SeriesQuestionEntity) -> Unit = {},
     onBulkImportQuestionsJson: (String, String, (String) -> Unit) -> Unit = { _, _, _ -> },
-    onSyncAll50Slides: () -> Unit = {}
+    onSyncAll50Slides: () -> Unit = {},
+    isCloudAdminSignedIn: Boolean = true
 ) {
     BackHandler { onBack() }
 
@@ -211,6 +212,32 @@ fun AdminPanelScreen(
                 }
             }
         } else {
+            if (!isCloudAdminSignedIn) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SaffronGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .testTag("admin_test_mode_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.CloudOff, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(18.dp))
+                        Text(
+                            "Test Mode (Local Only): Push notifications, slide photos, courses & content sabhi phones par bhejne ke liye Google Admin (mohitkansana82@gmail.com) se sign in karein.",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
             val totalStudents = if (cloudUsers.isNotEmpty()) cloudUsers.size else users.size
             val totalChats = if (cloudChatMessages.isNotEmpty()) cloudChatMessages.size else localChatMessages.size
             val totalScorecards = if (adminScorecards.isNotEmpty()) adminScorecards.size else localScorecards.size

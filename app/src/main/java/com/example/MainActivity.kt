@@ -489,7 +489,8 @@ private fun SuperEduApp(
                     onSaveSeriesQuestion = vm::adminSaveSeriesQuestion,
                     onDeleteSeriesQuestion = vm::adminDeleteSeriesQuestion,
                     onBulkImportQuestionsJson = vm::adminBulkImportQuestionsJson,
-                    onSyncAll50Slides = vm::adminSyncAll50SlidesToCloud
+                    onSyncAll50Slides = vm::adminSyncAll50SlidesToCloud,
+                    isCloudAdminSignedIn = !vm.isTestingMode && vm.authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
                 )
             }
             showMainsEvalScreen -> {

@@ -316,10 +316,10 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Shared CMS Lectures (published readable by signed-in students; writes admin-only)
+    // Shared CMS Lectures (published readable on all devices; writes admin-only)
     match /cms_lectures/{lectureId} {
-      allow get: if isValidId(lectureId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(lectureId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(lectureId) &&
                        isAdmin() &&
@@ -340,8 +340,8 @@ service cloud.firestore {
 
     // Shared CMS Courses / Batches (created exclusively by Admin)
     match /cms_batches/{batchId} {
-      allow get: if isValidId(batchId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(batchId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(batchId) &&
                        isAdmin() &&
@@ -402,8 +402,8 @@ service cloud.firestore {
 
     // Admin-managed Test Series (with compressed Base64 cover image)
     match /cms_test_series/{seriesId} {
-      allow get: if isValidId(seriesId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(seriesId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(seriesId) &&
                        isAdmin() &&
@@ -424,8 +424,8 @@ service cloud.firestore {
 
     // Tests inside Test Series or linked directly to a Course
     match /cms_series_tests/{testId} {
-      allow get: if isValidId(testId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(testId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(testId) &&
                        isAdmin() &&
@@ -446,8 +446,8 @@ service cloud.firestore {
 
     // Questions inside a Series Test (supports bulk JSON import & manual editor)
     match /cms_series_questions/{questionId} {
-      allow get: if isValidId(questionId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(questionId);
+      allow list: if true;
 
       allow create: if isValidId(questionId) &&
                        isAdmin() &&
@@ -468,8 +468,8 @@ service cloud.firestore {
 
     // Shared Online OMR Tests
     match /cms_omr_tests/{testId} {
-      allow get: if isValidId(testId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(testId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(testId) &&
                        isAdmin() &&
@@ -488,10 +488,10 @@ service cloud.firestore {
       allow delete: if isValidId(testId) && isAdmin();
     }
 
-    // Shared Admin Broadcast Notifications (read by all signed-in students, sent by admin only)
+    // Shared Admin Broadcast Notifications (read by all devices, sent by admin only)
     match /cms_notifications/{notifId} {
-      allow get: if isValidId(notifId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(notifId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(notifId) &&
                        isAdmin() &&
@@ -505,8 +505,8 @@ service cloud.firestore {
 
     // Shared Daily Current Affairs (with image URL or compact gallery Base64)
     match /cms_affairs/{affairId} {
-      allow get: if isValidId(affairId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(affairId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(affairId) &&
                        isAdmin() &&
@@ -527,8 +527,8 @@ service cloud.firestore {
 
     // Shared MCQ Question Bank (with optional gallery image)
     match /cms_questions/{questionId} {
-      allow get: if isValidId(questionId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(questionId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(questionId) &&
                        isAdmin() &&
@@ -547,10 +547,10 @@ service cloud.firestore {
       allow delete: if isValidId(questionId) && isAdmin();
     }
 
-    // Student Chat Messages (students send their own messages; admin reads & moderates ALL messages!)
+    // Student Chat Messages (all signed-in students read live lecture chat; sender/admin delete)
     match /cms_chat_messages/{msgId} {
-      allow get: if isValidId(msgId) && isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
-      allow list: if isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
+      allow get: if isValidId(msgId) && isSignedIn();
+      allow list: if isSignedIn();
 
       allow create: if isValidId(msgId) &&
                        isSignedIn() &&
@@ -590,10 +590,10 @@ service cloud.firestore {
       allow delete: if isValidId(matchId) && isSignedIn() && (request.auth.uid == existing().hostUid || isAdmin());
     }
 
-    // Shared Rajasthan 50-Fact Slider (read by signed-in students; writes admin-only)
+    // Shared Rajasthan 50-Fact Slider (read by all devices; writes admin-only)
     match /cms_raj_slides/{slideId} {
-      allow get: if isValidId(slideId) && isSignedIn() && (existing().published == true || isAdmin());
-      allow list: if isSignedIn() && (existing().published == true || isAdmin());
+      allow get: if isValidId(slideId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
 
       allow create: if isValidId(slideId) &&
                        isAdmin() &&

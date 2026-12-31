@@ -524,8 +524,7 @@ class MainViewModel(
             }
         }
 
-        if (!isTestingMode) {
-
+        // Public CMS Read Listeners (run on ALL devices, including Test Login)
         // Real-time sync of Admin-created Courses / Batches
         viewModelScope.launch {
             cloudRepo.observePublishedBatches()
@@ -550,60 +549,6 @@ class MainViewModel(
                                     imageUrl = cb.imageUrl,
                                     isKhazana = cb.khazana,
                                     published = cb.published
-                                )
-                            )
-                        }
-                    }
-                }
-        }
-
-        // Real-time sync of Course Enrollments (Student sees own; Admin sees all!)
-        viewModelScope.launch {
-            val enrollFlow = if (isRuntimeAdmin) cloudRepo.observeAllEnrollmentsForAdmin()
-            else cloudRepo.observeMyEnrollments(currentUserId)
-            enrollFlow.catch { error ->
-                val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                if (fe == null && error is CancellationException) throw error
-            }.collect { cloudList ->
-                cloudList.forEach { ce ->
-                    if (ce.id.isNotBlank()) {
-                        repository.upsertEnrollment(
-                            CourseEnrollmentEntity(
-                                cloudId = ce.id,
-                                studentUid = ce.studentUid,
-                                studentName = ce.studentName,
-                                studentEmail = ce.studentEmail,
-                                batchCloudId = ce.batchCloudId,
-                                batchTitle = ce.batchTitle,
-                                blocked = ce.blocked,
-                                enrolledAt = ce.enrolledAt?.toDate()?.time ?: System.currentTimeMillis()
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        // Real-time sync of Course Doubts
-        viewModelScope.launch {
-            cloudRepo.observeAllCourseDoubts()
-                .catch { error ->
-                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                    if (fe == null && error is CancellationException) throw error
-                }
-                .collect { cloudList ->
-                    cloudList.forEach { cd ->
-                        if (cd.id.isNotBlank()) {
-                            repository.saveCourseDoubt(
-                                CourseDoubtEntity(
-                                    cloudId = cd.id,
-                                    batchCloudId = cd.batchCloudId,
-                                    senderUid = cd.senderUid,
-                                    senderName = cd.senderName,
-                                    isTeacher = cd.teacher,
-                                    message = cd.message,
-                                    timestampLabel = cd.timestampLabel,
-                                    createdAt = cd.createdAt?.toDate()?.time ?: System.currentTimeMillis()
                                 )
                             )
                         }
@@ -886,59 +831,63 @@ class MainViewModel(
                 }
         }
 
-        // Real-time sync of the student's own Red-Pen checked Mains Scorecards
-        viewModelScope.launch {
-            cloudRepo.observeMyScorecards(currentUserId)
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    Log.w("MainViewModel", "My scorecards stream error", firestoreError ?: error)
-                }
-                .collect { cards ->
-                    cards.forEach { sc ->
-                        if (sc.id.isNotBlank()) {
-                            repository.upsertScorecardFromCloud(
-                                cloudId = sc.id,
-                                incoming = MainsScorecardEntity(
-                                    cloudId = sc.id,
-                                    studentName = sc.studentName,
-                                    studentEmail = sc.studentEmail,
-                                    studentPhotoUrl = sc.studentPhotoUrl,
-                                    questionPrompt = sc.questionPrompt,
-                                    marksAwarded = sc.marksAwarded.toFloat(),
-                                    maxMarks = sc.maxMarks.toFloat(),
-                                    gradeLabel = sc.gradeLabel,
-                                    overallRemark = sc.overallRemark,
-                                    strengths = sc.strengths,
-                                    improvements = sc.improvements,
-                                    modelAnswer = sc.modelAnswer,
-                                    markedImageDataUri = sc.markedImageDataUri,
-                                    createdAt = sc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+        // Auth-scoped listeners (require signed-in Google account)
+        if (!isTestingMode) {
+            // Real-time sync of Course Enrollments (Student sees own; Admin sees all!)
+            viewModelScope.launch {
+                val enrollFlow = if (isRuntimeAdmin) cloudRepo.observeAllEnrollmentsForAdmin()
+                else cloudRepo.observeMyEnrollments(currentUserId)
+                enrollFlow.catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                }.collect { cloudList ->
+                    cloudList.forEach { ce ->
+                        if (ce.id.isNotBlank()) {
+                            repository.upsertEnrollment(
+                                CourseEnrollmentEntity(
+                                    cloudId = ce.id,
+                                    studentUid = ce.studentUid,
+                                    studentName = ce.studentName,
+                                    studentEmail = ce.studentEmail,
+                                    batchCloudId = ce.batchCloudId,
+                                    batchTitle = ce.batchTitle,
+                                    blocked = ce.blocked,
+                                    enrolledAt = ce.enrolledAt?.toDate()?.time ?: System.currentTimeMillis()
                                 )
                             )
                         }
                     }
                 }
-        }
+            }
 
-        // Admin-only real-time streams: Google students directory, chat moderation & ALL Mains scorecards
-        if (isRuntimeAdmin) {
+            // Real-time sync of Course Doubts
             viewModelScope.launch {
-                cloudRepo.observeAllUsersForAdmin()
+                cloudRepo.observeAllCourseDoubts()
                     .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        Log.w("MainViewModel", "Admin users stream error", firestoreError ?: error)
+                        val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                        if (fe == null && error is CancellationException) throw error
                     }
-                    .collect { users ->
-                        _cloudUsers.value = users.sortedByDescending { it.xpPoints }
+                    .collect { cloudList ->
+                        cloudList.forEach { cd ->
+                            if (cd.id.isNotBlank()) {
+                                repository.saveCourseDoubt(
+                                    CourseDoubtEntity(
+                                        cloudId = cd.id,
+                                        batchCloudId = cd.batchCloudId,
+                                        senderUid = cd.senderUid,
+                                        senderName = cd.senderName,
+                                        isTeacher = cd.teacher,
+                                        message = cd.message,
+                                        timestampLabel = cd.timestampLabel,
+                                        createdAt = cd.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                        }
                     }
             }
 
+            // Real-time sync of Lecture Live Chat for ALL signed-in students (synced into Room!)
             viewModelScope.launch {
                 cloudRepo.observeAllChatMessagesForAdmin()
                     .catch { error ->
@@ -946,27 +895,119 @@ class MainViewModel(
                             .filterIsInstance<FirebaseFirestoreException>()
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
-                        Log.w("MainViewModel", "Admin chat stream error", firestoreError ?: error)
+                        Log.w("MainViewModel", "Live chat stream error", firestoreError ?: error)
                     }
                     .collect { msgs ->
                         _cloudChatMessages.value = msgs
+                        msgs.forEach { cm ->
+                            if (cm.id.isNotBlank()) {
+                                repository.upsertChatFromCloud(
+                                    cloudId = cm.id,
+                                    incoming = ChatMessageEntity(
+                                        cloudId = cm.id,
+                                        lectureId = cm.lectureId,
+                                        senderName = cm.senderName,
+                                        isTeacher = cm.teacher,
+                                        message = cm.message,
+                                        timestampLabel = cm.timestampLabel,
+                                        createdAt = cm.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                        }
                     }
             }
 
+            // Real-time sync of the student's own Red-Pen checked Mains Scorecards
             viewModelScope.launch {
-                cloudRepo.observeScorecardsForAdmin()
+                cloudRepo.observeMyScorecards(currentUserId)
                     .catch { error ->
                         val firestoreError = generateSequence(error) { it.cause }
                             .filterIsInstance<FirebaseFirestoreException>()
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
-                        Log.w("MainViewModel", "Admin scorecards stream error", firestoreError ?: error)
+                        Log.w("MainViewModel", "My scorecards stream error", firestoreError ?: error)
                     }
                     .collect { cards ->
-                        _cloudScorecards.value = cards
+                        cards.forEach { sc ->
+                            if (sc.id.isNotBlank()) {
+                                repository.upsertScorecardFromCloud(
+                                    cloudId = sc.id,
+                                    incoming = MainsScorecardEntity(
+                                        cloudId = sc.id,
+                                        studentName = sc.studentName,
+                                        studentEmail = sc.studentEmail,
+                                        studentPhotoUrl = sc.studentPhotoUrl,
+                                        questionPrompt = sc.questionPrompt,
+                                        marksAwarded = sc.marksAwarded.toFloat(),
+                                        maxMarks = sc.maxMarks.toFloat(),
+                                        gradeLabel = sc.gradeLabel,
+                                        overallRemark = sc.overallRemark,
+                                        strengths = sc.strengths,
+                                        improvements = sc.improvements,
+                                        modelAnswer = sc.modelAnswer,
+                                        markedImageDataUri = sc.markedImageDataUri,
+                                        createdAt = sc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                        }
                     }
             }
-        }
+
+            // Admin-only real-time streams: Google students directory & ALL Mains scorecards
+            if (isRuntimeAdmin) {
+                viewModelScope.launch {
+                    cloudRepo.observeAllUsersForAdmin()
+                        .catch { error ->
+                            val firestoreError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (firestoreError == null && error is CancellationException) throw error
+                            Log.w("MainViewModel", "Admin users stream error", firestoreError ?: error)
+                        }
+                        .collect { users ->
+                            _cloudUsers.value = users.sortedByDescending { it.xpPoints }
+                        }
+                }
+
+                viewModelScope.launch {
+                    cloudRepo.observeScorecardsForAdmin()
+                        .catch { error ->
+                            val firestoreError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (firestoreError == null && error is CancellationException) throw error
+                            Log.w("MainViewModel", "Admin scorecards stream error", firestoreError ?: error)
+                        }
+                        .collect { cards ->
+                            _cloudScorecards.value = cards
+                            cards.forEach { sc ->
+                                if (sc.id.isNotBlank()) {
+                                    repository.upsertScorecardFromCloud(
+                                        cloudId = sc.id,
+                                        incoming = MainsScorecardEntity(
+                                            cloudId = sc.id,
+                                            studentName = sc.studentName,
+                                            studentEmail = sc.studentEmail,
+                                            studentPhotoUrl = sc.studentPhotoUrl,
+                                            questionPrompt = sc.questionPrompt,
+                                            marksAwarded = sc.marksAwarded.toFloat(),
+                                            maxMarks = sc.maxMarks.toFloat(),
+                                            gradeLabel = sc.gradeLabel,
+                                            overallRemark = sc.overallRemark,
+                                            strengths = sc.strengths,
+                                            improvements = sc.improvements,
+                                            modelAnswer = sc.modelAnswer,
+                                            markedImageDataUri = sc.markedImageDataUri,
+                                            createdAt = sc.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                }
+            }
         }
     }
 
@@ -1293,13 +1334,19 @@ class MainViewModel(
         viewModelScope.launch {
             // Save locally WITH pre-allocated cloudId so Firestore listener never creates a 2nd copy
             repository.sendChatMessage(lectureId, senderName, clean, timeLabel, cloudId = preId)
-            cloudRepo.sendCmsChatMessage(
-                lectureId = lectureId,
-                senderName = senderName,
-                message = clean,
-                timestampLabel = timeLabel,
-                forcedDocId = preId
-            )
+            if (isTestingMode) {
+                showToast("Chat sirf local save hua — sabhi phones par bhejne ke liye Google se login karein.")
+            } else {
+                cloudRepo.sendCmsChatMessage(
+                    lectureId = lectureId,
+                    senderName = senderName,
+                    message = clean,
+                    timestampLabel = timeLabel,
+                    forcedDocId = preId
+                ).onFailure {
+                    showToast("Chat cloud sync fail — internet ya Google login check karein.")
+                }
+            }
         }
     }
 
@@ -1747,7 +1794,7 @@ class MainViewModel(
                     showToast("Course saved locally (Cloud needs admin Google login)")
                 }
             } else {
-                showToast(if (batch.id == 0L) "✓ Course saved (Test Mode)" else "✓ Course updated (Test Mode)")
+                showToast("⚠️ Sirf is phone par save hua! Sabhi phones par bhejne ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
             }
             refreshBackupPreview()
         }
@@ -1822,7 +1869,7 @@ class MainViewModel(
                     showToast("Saved locally (Cloud sync error: ${err.message?.take(42) ?: "Check admin login"})")
                 }
             } else {
-                showToast("✓ Content saved (Test Mode)")
+                showToast("⚠️ Sirf is phone par save hua! Sabhi phones par sync karne ke liye Google Admin se login karein.")
             }
             refreshBackupPreview()
             onDone(true)
@@ -2143,12 +2190,16 @@ class MainViewModel(
                 NotificationEntity(cloudId = preId, title = title, message = message, category = category)
             )
             onNewBroadcast(local)
-            cloudRepo.sendBroadcastNotification(title, message, category, forcedDocId = preId)
-                .onSuccess {
-                    showToast("Broadcast sent to ALL student phones!")
-                }.onFailure {
-                    showToast("Alert shown locally (Cloud requires admin Google account)")
-                }
+            if (isTestingMode) {
+                showToast("⚠️ Alert sirf isi phone par dikha! Sabhi phones par push notification bhejne ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
+            } else {
+                cloudRepo.sendBroadcastNotification(title, message, category, forcedDocId = preId)
+                    .onSuccess {
+                        showToast("✓ Broadcast pushed to ALL student phones!")
+                    }.onFailure {
+                        showToast("⚠️ Alert sirf local dikha! Push bhejne ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
+                    }
+            }
         }
     }
 
@@ -2188,19 +2239,23 @@ class MainViewModel(
                 slide.copy(cloudId = cloudRepo.newDocId("cms_raj_slides").ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") })
             } else slide
             val saved = repository.saveRajasthanSlide(prepared)
-            cloudRepo.saveCmsRajSlide(
-                cloudId = saved.cloudId,
-                title = saved.title,
-                factText = saved.factText,
-                category = saved.category,
-                statBadge = saved.statBadge,
-                imageSlot = saved.imageSlot,
-                imageUrl = saved.imageUrl,
-                orderIndex = saved.orderIndex
-            ).onSuccess {
-                showToast(if (slide.id == 0L) "Rajasthan Slide synced to all students!" else "Slide updated in Cloud!")
-            }.onFailure {
-                showToast("Slide saved locally (Cloud requires admin Google account)")
+            if (isTestingMode) {
+                showToast("⚠️ Slide photo sirf isi phone par badli! Sabhi phones par dikhane ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
+            } else {
+                cloudRepo.saveCmsRajSlide(
+                    cloudId = saved.cloudId,
+                    title = saved.title,
+                    factText = saved.factText,
+                    category = saved.category,
+                    statBadge = saved.statBadge,
+                    imageSlot = saved.imageSlot,
+                    imageUrl = saved.imageUrl,
+                    orderIndex = saved.orderIndex
+                ).onSuccess {
+                    showToast(if (slide.id == 0L) "✓ Rajasthan Slide synced to ALL phones!" else "✓ Slide updated on ALL phones!")
+                }.onFailure {
+                    showToast("⚠️ Slide sirf local save hui! Sabhi phones ke liye Google Admin se login karein.")
+                }
             }
         }
     }
@@ -2223,7 +2278,7 @@ class MainViewModel(
 
     fun adminSyncAll50SlidesToCloud() {
         if (isTestingMode) {
-            showToast("Google Admin Login required to push slides to Firestore.")
+            showToast("⚠️ Sabhi 50 slides push karne ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
             return
         }
         viewModelScope.launch {
